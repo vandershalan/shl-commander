@@ -83,6 +83,7 @@ extension Keymap {
         .createArchive: [chord("opt+f5"), chord("cmd+shift+p")],
         .unpackArchive: [chord("opt+f9"), chord("cmd+shift+u")],
         .getInfo: [chord("opt+return"), chord("cmd+i")],
+        .findFiles: [chord("opt+f7"), chord("cmd+f")],
 
         .switchPane: [chord("tab")],
         .openCursor: [chord("return"), chord("keypadenter")],

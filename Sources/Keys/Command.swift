@@ -31,6 +31,7 @@ enum Command: String, CaseIterable, Codable, Sendable {
     case createArchive
     case unpackArchive
     case getInfo
+    case findFiles
 
     // Navigation
     case switchPane
@@ -126,6 +127,7 @@ enum Command: String, CaseIterable, Codable, Sendable {
         case .createArchive: return "Pack…"
         case .unpackArchive: return "Unpack…"
         case .getInfo: return "Get Info"
+        case .findFiles: return "Find Files…"
         case .switchPane: return "Switch Pane"
         case .openCursor: return "Open"
         case .goUp: return "Enclosing Folder"
@@ -205,7 +207,7 @@ enum Command: String, CaseIterable, Codable, Sendable {
         case .quickLook, .viewInternal, .editFile,
             .newFolder, .newFile, .copyToOtherPane, .moveToOtherPane, .duplicate,
             .renameInPlace, .moveToTrash, .deletePermanently, .openInTerminal, .revealInFinder,
-            .copyPathToClipboard, .createArchive, .unpackArchive, .getInfo:
+            .copyPathToClipboard, .createArchive, .unpackArchive, .getInfo, .findFiles:
             return .file
         }
     }

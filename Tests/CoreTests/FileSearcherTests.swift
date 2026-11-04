@@ -1,0 +1,80 @@
+import Foundation
+import Testing
+
+@testable import ShlCommander
+
+@Suite("FileSearcher")
+struct FileSearcherTests {
+    private func names(in tree: TempTree, _ pattern: String, hidden: Bool = false) -> Set<String> {
+        var found: [SearchResult] = []
+        FileSearcher.search(in: tree.root, pattern: pattern, includeHidden: hidden) {
+            found += $0
+        }
+        let base = tree.root.resolvingSymlinksInPath().path + "/"
+        return Set(found.map { $0.url.resolvingSymlinksInPath().path.replacingOccurrences(of: base, with: "") })
+    }
+
+    @Test("a plain word matches anywhere in the name; wildcards are taken as written")
+    func globs() {
+        #expect(FileSearcher.globs(from: "report") == ["*report*"])
+        #expect(FileSearcher.globs(from: "*.jpg; *.png,a?c") == ["*.jpg", "*.png", "a?c"])
+        #expect(FileSearcher.globs(from: " ; ").isEmpty)
+    }
+
+    @Test("finds matches in subfolders, ignoring case")
+    func recursive() throws {
+        let tree = try TempTree("search")
+        defer { tree.remove() }
+        try tree.file("a.TXT")
+        try tree.file("sub/b.txt")
+        try tree.file("sub/deep/c.txt")
+        try tree.file("sub/d.md")
+
+        #expect(names(in: tree, "*.txt") == ["a.TXT", "sub/b.txt", "sub/deep/c.txt"])
+        #expect(names(in: tree, "*.md;c.*") == ["sub/d.md", "sub/deep/c.txt"])
+    }
+
+    @Test("folders match by name too, and report no size")
+    func folders() throws {
+        let tree = try TempTree("search")
+        defer { tree.remove() }
+        try tree.directory("photos/2024")
+        try tree.file("photos/x.jpg", bytes: 10)
+
+        var found: [SearchResult] = []
+        FileSearcher.search(in: tree.root, pattern: "photo", includeHidden: false) { found += $0 }
+        #expect(found.count == 1)
+        #expect(found.first?.isDirectory == true)
+        #expect(found.first?.size == 0)
+
+        found = []
+        FileSearcher.search(in: tree.root, pattern: "*.jpg", includeHidden: false) { found += $0 }
+        #expect(found.first?.size == 10)
+        #expect(found.first?.ext == "jpg")
+    }
+
+    @Test("hidden items are skipped unless asked for")
+    func hidden() throws {
+        let tree = try TempTree("search")
+        defer { tree.remove() }
+        try tree.file(".secret.txt")
+        try tree.file(".git/config.txt")
+        try tree.file("plain.txt")
+
+        #expect(names(in: tree, "*.txt") == ["plain.txt"])
+        #expect(names(in: tree, "*.txt", hidden: true) == [".secret.txt", ".git/config.txt", "plain.txt"])
+    }
+
+    @Test("a cancelled search stops early")
+    func cancel() throws {
+        let tree = try TempTree("search")
+        defer { tree.remove() }
+        for index in 0..<50 { try tree.file("f\(index).txt") }
+
+        var found = 0
+        FileSearcher.search(in: tree.root, pattern: "*", includeHidden: false, isCancelled: { true }) {
+            found += $0.count
+        }
+        #expect(found == 0)
+    }
+}

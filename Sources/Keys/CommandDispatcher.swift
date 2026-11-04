@@ -66,6 +66,8 @@ struct CommandDispatcher {
             unpack(on: panel)
         case .getInfo:
             InfoWindow.show(for: panel.actionTargets, in: panel.directory)
+        case .findFiles:
+            SearchWindow.show(state: state)
 
         // Navigation
         case .switchPane:

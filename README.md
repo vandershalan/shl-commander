@@ -41,6 +41,8 @@ cursor that never wanders, marks kept separate from the cursor, and a command fo
   out of step with what the keys actually do.
 - **Pack and unpack** (`⌥F5` / `⌥F9`): zip, tar, tar.gz, tar.bz2, tar.xz and tar.zst out of the
   same bsdtar the reader uses, with the archive's name choosing the format.
+- **Find Files** (`⌥F7` / `⌘F`): recursive wildcard search from the current folder, results
+  in their own sortable window with Quick Look and jump-to-file.
 - **Get Info** (`⌘I`) with size on disk, recursive totals, dates, owner and POSIX mode.
 - **Browse inside archives.** `Return` on a `.zip`, `.tar.gz`, `.7z` and friends opens it like a
   folder: navigate down, filter, mark, preview with Quick Look, and copy files out. Folders
@@ -146,6 +148,7 @@ setting. Holding `fn` works too.
 | Pack | `⌥F5` | `⌘⇧P` |
 | Unpack | `⌥F9` | `⌘⇧U` |
 | Get Info | `⌥Return` | `⌘I` |
+| Find Files | `⌥F7` | `⌘F` |
 | Measure selected / all folders | `⌃L` / `⌥⇧Return` | `⌘L` / `⌘⇧L` |
 | New tab / close tab | `⌃T` / `⌃W` | `⌘T` / `⌘W` |
 | Next / previous tab | `⌃Tab` / `⌃⇧Tab` | `⌘⇧]` / `⌘⇧[` |
@@ -335,6 +338,25 @@ one keystroke. Passwords are internet-password entries in the login Keychain, vi
 revocable in Keychain Access — the saved-server file itself holds only the address and the
 name. Reconnecting to a share that is still mounted takes you to it rather than mounting it a
 second time, and mounted shares eject from the same menu as any other volume.
+
+### Find Files
+
+`⌘F` (or `⌥F7`, as in Total Commander) searches the active pane's folder and every folder under
+it by name. Patterns are shell wildcards, case-insensitive; several are separated by `;`
+(`*.jpg; *.png`), and a word with no wildcard matches anywhere in the name. Hidden files are
+included when the pane shows them, and the window has its own toggle. Package contents (`.app`
+and the like) are not searched.
+
+Results fill a window of their own as they are found, one window per search. Click a column
+header to sort by name, full path, extension, size or date. In the list:
+
+| Action | Key |
+|---|---|
+| Quick Look the selection (follows the cursor while open) | `Space` / `F3` / `⌘Y` |
+| View as text | `⌥F3` |
+| Go to file — open its folder in the active pane with the cursor on it | `Return` / double-click |
+| Open with the default app | `F4` |
+| Reveal in Finder / copy path | `⌘⇧R` / `⌘⌥C` |
 
 ### Get Info
 
