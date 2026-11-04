@@ -26,9 +26,9 @@ enum SearchWindow {
             model.mainWindow = reference
             window.title = model.title
             if !window.isVisible { AuxiliaryWindow.centre(window, over: reference) }
+            focusPatternField(in: window)
             window.makeKeyAndOrderFront(nil)
             model.isWindowVisible = true
-            model.focusPattern()
             return
         }
 
@@ -54,10 +54,37 @@ enum SearchWindow {
         // Never torn down: closing only hides the window, so it never posts willClose.
         AuxiliaryWindow.closeOnEscape(window)
         _ = SearchKeyHandler(window: window, model: model)
+        window.contentView?.layoutSubtreeIfNeeded()
+        focusPatternField(in: window)
         window.makeKeyAndOrderFront(nil)
 
         self.window = window
         self.model = model
+    }
+}
+
+extension SearchWindow {
+    /// Puts the pattern field in charge before the window is on screen, with its text selected.
+    ///
+    /// Focusing it after the window appears — all SwiftUI's focus state can do — makes the
+    /// system animate the focus ring in, which reads as something unfolding out of the field.
+    static func focusPatternField(in window: NSWindow) {
+        guard let field = patternField(in: window.contentView) else { return }
+        window.makeFirstResponder(field)
+        field.currentEditor()?.selectAll(nil)
+    }
+
+    /// The leftmost editable field: the pattern sits to the left of the filter.
+    private static func patternField(in root: NSView?) -> NSTextField? {
+        var fields: [NSTextField] = []
+        func collect(_ view: NSView) {
+            if let field = view as? NSTextField, field.isEditable { fields.append(field) }
+            view.subviews.forEach(collect)
+        }
+        if let root { collect(root) }
+        return fields.min { a, b in
+            a.convert(a.bounds, to: nil).minX < b.convert(b.bounds, to: nil).minX
+        }
     }
 }
 

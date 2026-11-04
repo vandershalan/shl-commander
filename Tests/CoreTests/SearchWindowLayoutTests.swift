@@ -63,4 +63,25 @@ struct SearchWindowLayoutTests {
             #expect(SearchResultsTable.Coordinator.dateWidth(in: font) >= needed)
         }
     }
+
+    @Test("the pattern field has focus, text selected, before the window is shown")
+    func focusBeforeShow() throws {
+        let state = AppState(settings: isolatedSettings())
+        let model = SearchModel(root: URL(fileURLWithPath: "/tmp"), includeHidden: false, state: state)
+        model.pattern = "*.txt"
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 1100, height: 500),
+            styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: SearchView(model: model))
+        window.contentView?.layoutSubtreeIfNeeded()
+
+        SearchWindow.focusPatternField(in: window)
+
+        #expect(!window.isVisible)
+        let editor = try #require(window.firstResponder as? NSTextView)
+        #expect(editor.string == "*.txt")
+        #expect(editor.selectedRange() == NSRange(location: 0, length: 5))
+        window.close()
+    }
 }

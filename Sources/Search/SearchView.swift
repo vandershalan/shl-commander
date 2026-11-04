@@ -19,9 +19,6 @@ struct SearchView: View {
             footer
         }
         .font(.system(size: scale(12)))
-        .defaultFocus($focus, .pattern)
-        .onAppear(perform: focusPattern)
-        .onChange(of: model.focusRequest) { focusPattern() }
     }
 
     private var header: some View {
@@ -77,21 +74,6 @@ struct SearchView: View {
         .padding(.horizontal, scale(12))
         .padding(.vertical, scale(8))
         .background(Color.accentColor.opacity(0.14))
-    }
-
-    /// Focuses the pattern and selects it, so typing replaces the last search outright.
-    ///
-    /// Deferred twice: the hosting view is not in a window yet on first appearance, and the field
-    /// editor only exists once focus has actually moved.
-    private func focusPattern() {
-        DispatchQueue.main.async {
-            focus = .pattern
-            DispatchQueue.main.async {
-                if let editor = NSApp.keyWindow?.firstResponder as? NSTextView {
-                    editor.selectAll(nil)
-                }
-            }
-        }
     }
 
     private func search() {

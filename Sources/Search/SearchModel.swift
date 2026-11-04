@@ -13,8 +13,6 @@ final class SearchModel {
     var filter = "" {
         didSet { if filter != oldValue { rebuildRows() } }
     }
-    /// Bumped to ask the view to focus the pattern field and select its text.
-    private(set) var focusRequest = 0
     var includeHidden: Bool
     /// Everything found, sorted.
     private(set) var results: [SearchResult] = []
@@ -61,8 +59,6 @@ final class SearchModel {
     var title: String {
         "Find Files in \((root.path as NSString).abbreviatingWithTildeInPath)"
     }
-
-    func focusPattern() { focusRequest += 1 }
 
     func focusTable() {
         guard let tableView else { return }
