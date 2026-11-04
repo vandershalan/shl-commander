@@ -152,38 +152,27 @@ struct PanelView: View {
         .background(pathColors.barFill(for: panel.shownDirectory.path, isActive: isActive))
     }
 
-    /// The path as one line of text whose folders are links, so it still truncates from the
-    /// head like plain text; a click on a folder goes straight there.
+    /// The path, one piece per folder; a click on a folder goes straight there. Too long to
+    /// fit, it loses folders from the front, the way the plain text it replaces truncated.
     private var crumbsText: some View {
         let crumbs = panel.shownLocation.crumbs
-        var line = AttributedString()
-        for (index, crumb) in crumbs.enumerated() {
-            var piece = AttributedString(crumb.text)
-            if crumb.target != nil, index < crumbs.count - 1 {
-                piece.link = URL(string: "\(Self.crumbScheme):\(index)")
-            }
-            line += piece
-        }
-        return Text(line)
-            .font(.system(size: scale(12), weight: .medium))
-            .lineLimit(1)
-            .truncationMode(.head)
-            .tint(.primary)
-            .help(panel.shownLocation.fullPath)
-            .environment(
-                \.openURL,
-                OpenURLAction { url in
-                    guard url.scheme == Self.crumbScheme, let index = Int(url.absoluteString
-                        .dropFirst(Self.crumbScheme.count + 1)),
-                        crumbs.indices.contains(index)
-                    else { return .systemAction }
+        let font = Font.system(size: scale(12), weight: .medium)
+        return TailFirstLayout {
+            Text("\u{2026}").font(font)
+            ForEach(Array(crumbs.enumerated()), id: \.offset) { index, crumb in
+                PathCrumbView(
+                    text: crumb.text,
+                    font: font,
+                    isLink: crumb.target != nil && index < crumbs.count - 1
+                ) {
                     onActivate()
-                    panel.go(to: crumbs[index])
-                    return .handled
-                })
+                    panel.go(to: crumb)
+                }
+            }
+        }
+        .clipped()
+        .help(panel.shownLocation.fullPath)
     }
-
-    private static let crumbScheme = "shl-crumb"
 
     /// Total Commander's drive buttons, condensed into one menu per pane — plus the places
     /// that are not volumes at all: cloud folders, and servers waiting to be mounted.
@@ -293,4 +282,89 @@ extension Color {
     /// Outline of the active pane and its selected tab: light grey, so it marks focus without
     /// competing with the folder colours.
     static let activeOutline = Color(nsColor: .lightGray)
+}
+
+/// One folder in the path bar, underlined under the pointer when it leads somewhere.
+private struct PathCrumbView: View {
+    let text: String
+    let font: Font
+    let isLink: Bool
+    let action: () -> Void
+
+    @State private var hovering = false
+
+    var body: some View {
+        let label = Text(text)
+            .font(font)
+            .lineLimit(1)
+            .truncationMode(.head)
+        if isLink {
+            label
+                .underline(hovering)
+                .contentShape(Rectangle())
+                .onHover { hovering = $0 }
+                .pointerStyle(.link)
+                .onTapGesture(perform: action)
+        } else {
+            label
+        }
+    }
+}
+
+/// Lays out its first subview — an ellipsis — followed by the rest in a row, keeping the
+/// row's tail. When everything fits the ellipsis is hidden; otherwise leading pieces are
+/// dropped and the ellipsis stands in for them. The last piece alone too wide is truncated.
+private struct TailFirstLayout: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let pieces = subviews.dropFirst()
+        let width = pieces.reduce(0) { $0 + $1.sizeThatFits(.unspecified).width }
+        let height = subviews.map { $0.sizeThatFits(.unspecified).height }.max() ?? 0
+        return CGSize(width: min(width, proposal.width ?? width), height: height)
+    }
+
+    func placeSubviews(
+        in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
+    ) {
+        guard let ellipsis = subviews.first else { return }
+        let pieces = Array(subviews.dropFirst())
+        let widths = pieces.map { $0.sizeThatFits(.unspecified).width }
+        let hidden = CGPoint(x: bounds.minX - 100_000, y: bounds.midY)
+        let total = widths.reduce(0, +)
+
+        // How many pieces from the tail fit, leaving room for the ellipsis when some are cut.
+        var first = 0
+        var ellipsisWidth: CGFloat = 0
+        if total > bounds.width {
+            ellipsisWidth = ellipsis.sizeThatFits(.unspecified).width
+            var used = ellipsisWidth
+            first = pieces.count
+            while first > 0, used + widths[first - 1] <= bounds.width {
+                first -= 1
+                used += widths[first]
+            }
+            // The last piece is always shown, truncated if need be.
+            first = min(first, pieces.count - 1)
+        }
+
+        var x = bounds.minX
+        if ellipsisWidth > 0 {
+            ellipsis.place(
+                at: CGPoint(x: x, y: bounds.midY), anchor: .leading,
+                proposal: .unspecified)
+            x += ellipsisWidth
+        } else {
+            ellipsis.place(at: hidden, anchor: .leading, proposal: .unspecified)
+        }
+        for (index, piece) in pieces.enumerated() {
+            guard index >= first else {
+                piece.place(at: hidden, anchor: .leading, proposal: .unspecified)
+                continue
+            }
+            let width = min(widths[index], max(0, bounds.maxX - x))
+            piece.place(
+                at: CGPoint(x: x, y: bounds.midY), anchor: .leading,
+                proposal: ProposedViewSize(width: width, height: bounds.height))
+            x += width
+        }
+    }
 }
