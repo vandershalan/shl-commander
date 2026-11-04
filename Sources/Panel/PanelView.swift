@@ -252,6 +252,11 @@ struct PanelView: View {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .foregroundStyle(.orange)
                 Text(error).lineLimit(1)
+                if panel.isPrivacyBlocked {
+                    Button("Grant Access…") { PrivacyAccess.openSettings() }
+                        .buttonStyle(.link)
+                        .help("Open Full Disk Access in System Settings")
+                }
             } else {
                 Text(selectionSummary)
                     .foregroundStyle(panel.markedCount > 0 ? Color.red : Color.secondary)

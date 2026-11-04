@@ -114,6 +114,8 @@ final class AppState {
     /// Loads both panes for the first time and wires operation follow-up.
     func start() {
         for panel in [left, right] {
+            // Deferred: the listing is still being applied, and a modal dialog would stall it.
+            panel.onPrivacyBlock = { url in Task { @MainActor in PrivacyAccess.ask(about: url) } }
             panel.onOpenFailure = { [weak self] archive, message in
                 let failure = OperationFailure(url: archive, message: message)
                 if self?.operationSheet.showFailures([failure]) != true {

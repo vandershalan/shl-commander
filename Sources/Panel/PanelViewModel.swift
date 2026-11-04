@@ -7,7 +7,8 @@ import Observation
 /// because `any Error` is not `Sendable`.
 enum ListingOutcome: Sendable {
     case listed([FileEntry])
-    case failed(String)
+    /// `privacy` marks a refusal by macOS privacy protection, which Full Disk Access lifts.
+    case failed(String, privacy: Bool = false)
 }
 
 /// Where the cursor should land after a move.
@@ -44,6 +45,12 @@ final class PanelViewModel: Identifiable {
     /// cursor moves and mark toggles never trigger a full reload.
     private(set) var listingID = UUID()
     private(set) var loadError: String?
+    /// The listing failed because macOS privacy protection refused it, not the folder's
+    /// own permissions.
+    private(set) var isPrivacyBlocked = false
+    /// Told when a folder turns out to be closed by privacy protection, so the user can be
+    /// offered the way to grant access.
+    var onPrivacyBlock: ((URL) -> Void)?
     private(set) var isLoading = false
 
     /// Where the pane's chrome — path bar, its colour, the selected tab — says it is.
@@ -812,7 +819,8 @@ final class PanelViewModel: Identifiable {
             }
             return .listed(entries)
         } catch {
-            return .failed(error.localizedDescription)
+            return .failed(
+                error.localizedDescription, privacy: PrivacyAccess.isPrivacyDenial(error))
         }
     }
 
@@ -898,15 +906,18 @@ final class PanelViewModel: Identifiable {
             }
             allEntries = rows
             loadError = nil
+            isPrivacyBlocked = false
             // Fresh timestamps are in hand, so any size measured before a change goes away.
             sizer.prune(against: rows)
             // Drop marks for anything that no longer exists.
             marks.formIntersection(Set(rows.map(\.url)))
             rebuildVisible(target)
-        case .failed(let message):
+        case .failed(let message, let privacy):
             allEntries = []
             marks = []
             loadError = message
+            isPrivacyBlocked = privacy
+            if privacy { onPrivacyBlock?(directory) }
             rebuildVisible(target)
         }
     }
