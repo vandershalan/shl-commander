@@ -51,4 +51,16 @@ struct SearchWindowLayoutTests {
         #expect(SearchModel.filtered(rows, by: "*.md").map(\.name) == ["two.md", "three.md"])
         #expect(SearchModel.filtered(rows, by: "  ").count == 3)
     }
+
+    @Test("the date column fits a full timestamp at every zoom")
+    func dateFits() {
+        for factor in [0.8, 1.0, 1.5] {
+            let scale = UIScale(factor: factor)
+            let font = NSFont.monospacedDigitSystemFont(ofSize: scale(12), weight: .regular)
+            let field = NSTextField(labelWithString: "2026-12-31 23:59")
+            field.font = font
+            let needed = field.intrinsicContentSize.width + 4
+            #expect(SearchResultsTable.Coordinator.dateWidth(in: font) >= needed)
+        }
+    }
 }

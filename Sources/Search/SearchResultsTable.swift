@@ -91,14 +91,13 @@ struct SearchResultsTable: NSViewRepresentable {
             }
         }
 
-        /// Fixed widths, in unscaled points; nil for Path, which takes the rest. Modified fits
-        /// `2026-07-27 20:31` and no more.
+        /// Fixed widths, in unscaled points; nil for Path, which takes the rest, and for
+        /// Modified, which is measured from the date text itself.
         var width: CGFloat? {
             switch self {
-            case .path: return nil
+            case .path, .modified: return nil
             case .ext: return 46
             case .size: return 76
-            case .modified: return 96
             }
         }
     }
@@ -146,8 +145,23 @@ struct SearchResultsTable: NSViewRepresentable {
                 tableColumn.minWidth = scale(30)
             }
             table.tableColumn(withIdentifier: Column.path.identifier)?.minWidth = scale(160)
+            if let modified = table.tableColumn(withIdentifier: Column.modified.identifier) {
+                modified.minWidth = scale(30)
+                modified.width = Self.dateWidth(in: numericFont)
+            }
             fitPathColumn()
             table.reloadData()
+        }
+
+        /// Exactly what the widest date needs: its text in the row font, plus the cell's own
+        /// insets and the text field's padding. Guessing a fixed number either clipped it or
+        /// left a gap.
+        static func dateWidth(in font: NSFont) -> CGFloat {
+            let sample = "8888-88-88 88:88"
+            let field = NSTextField(labelWithString: sample)
+            field.font = font
+            // 2 pt leading and trailing inside the cell, as laid out in `cell(for:in:)`.
+            return ceil(field.intrinsicContentSize.width) + 4 + 2
         }
 
         /// Gives Path every point the other columns do not use.
