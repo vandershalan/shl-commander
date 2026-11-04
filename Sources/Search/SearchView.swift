@@ -30,7 +30,7 @@ struct SearchView: View {
                 .textFieldStyle(.roundedBorder)
                 .focused($focus, equals: .pattern)
                 .onSubmit(search)
-                .frame(width: scale(260))
+                .frame(width: scale(340))
             Toggle("Hidden files", isOn: $model.includeHidden)
             if model.isSearching {
                 Button("Stop", action: model.stop)
@@ -46,7 +46,7 @@ struct SearchView: View {
                 .textFieldStyle(.roundedBorder)
                 .focused($focus, equals: .filter)
                 .onSubmit { model.focusTable() }
-                .frame(minWidth: scale(140), maxWidth: scale(320))
+                .frame(width: scale(200))
                 .help("Text matches anywhere in the path; wildcards match the name")
         }
     }
