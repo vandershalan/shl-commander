@@ -469,6 +469,12 @@ final class PanelViewModel: Identifiable {
         go(to: up, selecting: location.nameWithinParent, recordHistory: true)
     }
 
+    /// Jumps to a piece of the path bar. Clicking the folder already shown does nothing.
+    func go(to crumb: PathCrumb) {
+        guard let target = crumb.target, !target.isSamePlace(as: location) else { return }
+        go(to: target, selecting: crumb.selecting, recordHistory: true)
+    }
+
     func move(_ move: CursorMove) {
         switch move {
         case .up: cursor -= 1

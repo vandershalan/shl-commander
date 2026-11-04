@@ -141,11 +141,7 @@ struct PanelView: View {
                     .foregroundStyle(.secondary)
                     .help(panel.archiveNote ?? "Inside an archive — read-only")
             }
-            Text(panel.shownLocation.displayPath)
-                .font(.system(size: scale(12), weight: .medium))
-                .lineLimit(1)
-                .truncationMode(.head)
-                .help(panel.shownLocation.fullPath)
+            crumbsText
             Spacer(minLength: 0)
             if panel.showsLoading {
                 ProgressView().controlSize(.small)
@@ -155,6 +151,39 @@ struct PanelView: View {
         .frame(height: scale(24))
         .background(pathColors.barFill(for: panel.shownDirectory.path, isActive: isActive))
     }
+
+    /// The path as one line of text whose folders are links, so it still truncates from the
+    /// head like plain text; a click on a folder goes straight there.
+    private var crumbsText: some View {
+        let crumbs = panel.shownLocation.crumbs
+        var line = AttributedString()
+        for (index, crumb) in crumbs.enumerated() {
+            var piece = AttributedString(crumb.text)
+            if crumb.target != nil, index < crumbs.count - 1 {
+                piece.link = URL(string: "\(Self.crumbScheme):\(index)")
+            }
+            line += piece
+        }
+        return Text(line)
+            .font(.system(size: scale(12), weight: .medium))
+            .lineLimit(1)
+            .truncationMode(.head)
+            .tint(.primary)
+            .help(panel.shownLocation.fullPath)
+            .environment(
+                \.openURL,
+                OpenURLAction { url in
+                    guard url.scheme == Self.crumbScheme, let index = Int(url.absoluteString
+                        .dropFirst(Self.crumbScheme.count + 1)),
+                        crumbs.indices.contains(index)
+                    else { return .systemAction }
+                    onActivate()
+                    panel.go(to: crumbs[index])
+                    return .handled
+                })
+    }
+
+    private static let crumbScheme = "shl-crumb"
 
     /// Total Commander's drive buttons, condensed into one menu per pane — plus the places
     /// that are not volumes at all: cloud folders, and servers waiting to be mounted.

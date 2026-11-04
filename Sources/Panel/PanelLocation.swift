@@ -175,3 +175,62 @@ enum PanelLocation: Hashable, Sendable {
         }
     }
 }
+
+/// One piece of the path bar: a folder that can be clicked, or a `/` between two of them.
+struct PathCrumb: Hashable, Sendable {
+    let text: String
+    /// Where clicking the piece goes; `nil` for a separator or for text that leads nowhere.
+    let target: PanelLocation?
+    /// The name to put the cursor on after going there, so the folder you came out of is
+    /// selected.
+    let selecting: String?
+}
+
+extension PanelLocation {
+    /// `displayPath` cut into clickable pieces, one per ancestor. The pieces' text joined is
+    /// always exactly `displayPath`.
+    ///
+    /// Each ancestor's piece is whatever its display path adds to its parent's. Where that does
+    /// not hold — iCloud Drive's friendly name is not a continuation of the real folder above
+    /// it — the earlier pieces are dropped and the line starts over at the friendly name.
+    var crumbs: [PathCrumb] {
+        if case .search = self {
+            return [PathCrumb(text: displayPath, target: nil, selecting: nil)]
+        }
+        var chain: [PanelLocation] = [self]
+        while let up = chain.last?.parent, chain.count < 512 { chain.append(up) }
+        chain.reverse()
+
+        var crumbs: [PathCrumb] = []
+        var shown = ""
+        for (index, location) in chain.enumerated() {
+            let display = location.displayPath
+            var piece: Substring
+            if !shown.isEmpty, display.hasPrefix(shown) {
+                piece = display.dropFirst(shown.count)
+            } else {
+                crumbs.removeAll()
+                piece = Substring(display)
+            }
+            shown = display
+            // A leading slash belongs between two folders, not to either of them; the root's
+            // own `/` stays, since it is the whole of its name.
+            var separator = ""
+            while piece.count > 1, piece.hasPrefix("/") {
+                separator += "/"
+                piece = piece.dropFirst()
+            }
+            if !separator.isEmpty, !crumbs.isEmpty {
+                crumbs.append(PathCrumb(text: separator, target: nil, selecting: nil))
+            } else {
+                piece = Substring(separator) + piece
+            }
+            let next = index + 1 < chain.count ? chain[index + 1] : nil
+            crumbs.append(
+                PathCrumb(
+                    text: String(piece), target: location,
+                    selecting: next?.nameWithinParent))
+        }
+        return crumbs
+    }
+}
