@@ -1,5 +1,37 @@
 import Foundation
 
+/// A Find Files result list opened in a pane: a fixed set of paths rather than a folder.
+///
+/// Compared by `id` only, so two result lists are never the same place even when they hold the
+/// same paths, and a list of thousands is not hashed path by path.
+struct SearchListing: Hashable, Sendable {
+    let id: UUID
+    /// What was searched for, which is what the tab is called.
+    let pattern: String
+    /// The folder the search ran under. Rows show their path relative to it, `..` leads back to
+    /// it, and commands that need a real folder use it.
+    let root: URL
+    let urls: [URL]
+
+    init(id: UUID = UUID(), pattern: String, root: URL, urls: [URL]) {
+        self.id = id
+        self.pattern = pattern
+        self.root = root
+        self.urls = urls
+    }
+
+    static func == (lhs: SearchListing, rhs: SearchListing) -> Bool { lhs.id == rhs.id }
+    func hash(into hasher: inout Hasher) { hasher.combine(id) }
+
+    /// `sub/dir/file.txt` for a hit under the root, the full path for anything else.
+    func relativePath(of url: URL) -> String {
+        let base = root.standardizedFileURL.path
+        let prefix = base.hasSuffix("/") ? base : base + "/"
+        let path = url.standardizedFileURL.path
+        return path.hasPrefix(prefix) ? String(path.dropFirst(prefix.count)) : path
+    }
+}
+
 /// Where a pane is looking.
 ///
 /// A pane is either on the filesystem or inside an archive. Modelling it as one value keeps the
@@ -8,6 +40,8 @@ enum PanelLocation: Hashable, Sendable {
     case directory(URL)
     /// `path` is the directory within the archive; `""` is the archive's own root.
     case archive(archive: URL, path: String)
+    /// Results of a search, listed as one flat set of rows.
+    case search(SearchListing)
 
     /// The real directory this location sits in or under.
     ///
@@ -17,19 +51,27 @@ enum PanelLocation: Hashable, Sendable {
         switch self {
         case .directory(let url): return url
         case .archive(let archive, _): return archive.deletingLastPathComponent()
+        case .search(let listing): return listing.root
         }
     }
 
+    var searchListing: SearchListing? {
+        if case .search(let listing) = self { return listing }
+        return nil
+    }
+
+    var isSearchResults: Bool { searchListing != nil }
+
     var archiveURL: URL? {
         switch self {
-        case .directory: return nil
+        case .directory, .search: return nil
         case .archive(let archive, _): return archive
         }
     }
 
     var archivePath: String? {
         switch self {
-        case .directory: return nil
+        case .directory, .search: return nil
         case .archive(_, let path): return path
         }
     }
@@ -44,6 +86,9 @@ enum PanelLocation: Hashable, Sendable {
             return ICloudDrive.friendlyPath(of: url) ?? url.path
         case .archive(let archive, let path):
             return path.isEmpty ? archive.path : archive.path + "/" + path
+        case .search(let listing):
+            let root = ICloudDrive.friendlyPath(of: listing.root) ?? listing.root.path
+            return "Search \u{201C}\(listing.pattern)\u{201D} in \(root)"
         }
     }
 
@@ -54,6 +99,8 @@ enum PanelLocation: Hashable, Sendable {
             return url.path
         case .archive(let archive, let path):
             return path.isEmpty ? archive.path : archive.path + "/" + path
+        case .search(let listing):
+            return listing.root.path
         }
     }
 
@@ -68,6 +115,8 @@ enum PanelLocation: Hashable, Sendable {
             return path.isEmpty
                 ? archive.lastPathComponent
                 : (path.components(separatedBy: "/").last ?? archive.lastPathComponent)
+        case .search(let listing):
+            return listing.pattern
         }
     }
 
@@ -81,6 +130,8 @@ enum PanelLocation: Hashable, Sendable {
             // Canonical, so a zip reached as /var/… and as /private/var/… is one place.
             return archiveA.canonicalPath == archiveB.canonicalPath
                 && ArchiveIndex.normalise(pathA) == ArchiveIndex.normalise(pathB)
+        case (.search(let a), .search(let b)):
+            return a.id == b.id
         default:
             return false
         }
@@ -100,6 +151,8 @@ enum PanelLocation: Hashable, Sendable {
             var components = normalised.components(separatedBy: "/")
             components.removeLast()
             return .archive(archive: archive, path: components.joined(separator: "/"))
+        case .search(let listing):
+            return .directory(listing.root)
         }
     }
 
@@ -116,6 +169,8 @@ enum PanelLocation: Hashable, Sendable {
             return normalised.isEmpty
                 ? archive.lastPathComponent
                 : normalised.components(separatedBy: "/").last
+        case .search:
+            return nil
         }
     }
 }

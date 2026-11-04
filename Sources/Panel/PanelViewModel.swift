@@ -33,6 +33,7 @@ final class PanelViewModel: Identifiable {
     var directory: URL { location.containingDirectory }
 
     var isInsideArchive: Bool { location.isInsideArchive }
+    var isSearchResults: Bool { location.isSearchResults }
     var displayPath: String { location.displayPath }
 
     /// Everything the location holds, sorted, including the `..` row.
@@ -502,11 +503,14 @@ final class PanelViewModel: Identifiable {
 
     /// A new tab lands next to the active one, unless `atEnd` asks for the end of the strip.
     func openTab(at url: URL? = nil, activate: Bool = true, atEnd: Bool = false) {
-        captureActiveTab()
-        let tab = PanelTab(
+        openTab(
             location: url.map { PanelLocation.directory($0.standardizedFileURL) } ?? location,
-            sort: sort
-        )
+            activate: activate, atEnd: atEnd)
+    }
+
+    func openTab(location target: PanelLocation, activate: Bool = true, atEnd: Bool = false) {
+        captureActiveTab()
+        let tab = PanelTab(location: target, sort: sort)
         let index = atEnd ? tabs.count : activeTabIndex + 1
         tabs.insert(tab, at: index)
         if activate {
@@ -604,7 +608,9 @@ final class PanelViewModel: Identifiable {
     private(set) var renameRequestID: Int = 0
 
     func requestRename() {
-        guard let entry = cursorEntry, !entry.isParent else { return }
+        // A search row is named by its path under the searched folder, which is not a name the
+        // rename editor can take.
+        guard let entry = cursorEntry, !entry.isParent, !isSearchResults else { return }
         renameRequestID += 1
     }
 
@@ -778,6 +784,8 @@ final class PanelViewModel: Identifiable {
                 outcome = await Self.read(url, includeHidden: includeHidden)
             case .archive(let archive, let path):
                 outcome = await Self.readArchive(archive, path: path)
+            case .search(let listing):
+                outcome = await Self.readSearch(listing, includeHidden: includeHidden)
             }
             guard let self, !Task.isCancelled else { return }
             // A newer navigation may have landed while this listing was in flight.
@@ -800,6 +808,40 @@ final class PanelViewModel: Identifiable {
         } catch {
             return .failed(error.localizedDescription)
         }
+    }
+
+    /// Re-reads every path of a result list, dropping what has since gone, so the rows stay as
+    /// current as a directory listing. Each row is named by its path under the searched folder,
+    /// which is what tells two `README.md`s apart.
+    private nonisolated static func readSearch(
+        _ listing: SearchListing, includeHidden: Bool
+    ) async -> ListingOutcome {
+        let keys = Set(DirectoryLister.resourceKeys)
+        var rows: [FileEntry] = []
+        rows.reserveCapacity(listing.urls.count)
+        for url in listing.urls {
+            guard let values = try? url.resourceValues(forKeys: keys) else { continue }
+            let isHidden = values.isHidden ?? false
+            if isHidden, !includeHidden { continue }
+            let isDirectory = values.isDirectory ?? false
+            let name = listing.relativePath(of: url)
+            rows.append(
+                FileEntry(
+                    url: url,
+                    name: name,
+                    baseName: isDirectory ? name : (name as NSString).deletingPathExtension,
+                    ext: isDirectory ? "" : url.pathExtension.lowercased(),
+                    isDirectory: isDirectory,
+                    isSymlink: values.isSymbolicLink ?? false,
+                    isHidden: isHidden,
+                    isPackage: values.isPackage ?? false,
+                    size: Int64(values.fileSize ?? 0),
+                    modified: values.contentModificationDate ?? .distantPast,
+                    isParent: false
+                )
+            )
+        }
+        return .listed(rows)
     }
 
     /// Lists one level inside an archive. Sizes come straight from the archive's own table of
@@ -844,6 +886,9 @@ final class PanelViewModel: Identifiable {
             case .archive(let archive, let path):
                 // Always present inside an archive: at its root the row is the way back out.
                 rows.insert(.archiveParent(archive: archive, path: path), at: 0)
+            case .search(let listing):
+                // Leads back to the folder that was searched.
+                rows.insert(.parent(listing.root), at: 0)
             }
             allEntries = rows
             loadError = nil

@@ -41,6 +41,10 @@ struct MainWindow: View {
                     onReveal: { state.operationSheet.showRunning() }
                 )
             }
+            if let search = SearchActivity.shared.backgroundSearch {
+                Divider()
+                SearchProgressBar(model: search) { SearchWindow.show(state: state) }
+            }
         }
         .frame(minWidth: 2 * minimumPaneWidth + dividerWidth, minHeight: scale(400))
         // A sheet is attached to the window and centred on it, which is where a confirmation

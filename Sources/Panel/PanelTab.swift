@@ -17,6 +17,13 @@ struct PanelTab: Codable, Identifiable, Hashable, Sendable {
     var sort: SortOrder
     /// Row to restore the cursor to, by name.
     var cursorName: String?
+    /// Set when the tab shows search results. Not saved: a restored session reopens such a tab
+    /// on the folder that was searched, since the result list may be long and is soon stale.
+    var search: SearchListing?
+
+    private enum CodingKeys: String, CodingKey {
+        case id, path, archivePath, sort, cursorName
+    }
 
     init(
         id: UUID = UUID(),
@@ -42,6 +49,11 @@ struct PanelTab: Codable, Identifiable, Hashable, Sendable {
             self.init(
                 path: archive.standardizedFileURL.path, archivePath: inner, sort: sort,
                 cursorName: cursorName)
+        case .search(let listing):
+            self.init(
+                path: listing.root.standardizedFileURL.path, archivePath: nil, sort: sort,
+                cursorName: cursorName)
+            search = listing
         }
     }
 
@@ -53,6 +65,7 @@ struct PanelTab: Codable, Identifiable, Hashable, Sendable {
     var url: URL { URL(fileURLWithPath: path) }
 
     var location: PanelLocation {
+        if let search { return .search(search) }
         if let archivePath {
             return .archive(archive: url, path: archivePath)
         }
@@ -64,9 +77,15 @@ struct PanelTab: Codable, Identifiable, Hashable, Sendable {
         case .directory(let url):
             path = url.standardizedFileURL.path
             archivePath = nil
+            search = nil
         case .archive(let archive, let inner):
             path = archive.standardizedFileURL.path
             archivePath = inner
+            search = nil
+        case .search(let listing):
+            path = listing.root.standardizedFileURL.path
+            archivePath = nil
+            search = listing
         }
     }
 
@@ -76,6 +95,6 @@ struct PanelTab: Codable, Identifiable, Hashable, Sendable {
     /// The favourite's name when the tab sits on a bookmarked folder, so a tab opened on
     /// `com~apple~CloudDocs` reads as whatever the favourite calls it.
     func title(favoriteNames: [String: String]) -> String {
-        archivePath == nil ? favoriteNames[path] ?? title : title
+        archivePath == nil && search == nil ? favoriteNames[path] ?? title : title
     }
 }

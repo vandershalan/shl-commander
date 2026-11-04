@@ -10,7 +10,10 @@ import SwiftUI
 @MainActor
 enum SearchWindow {
     private static var window: SearchResultsWindow?
-    private static var model: SearchModel?
+    private static var model: SearchModel? {
+        get { SearchActivity.shared.model }
+        set { SearchActivity.shared.model = newValue }
+    }
 
     static func show(state: AppState) {
         let panel = state.activePanel
@@ -24,6 +27,7 @@ enum SearchWindow {
             window.title = model.title
             if !window.isVisible { AuxiliaryWindow.centre(window, over: reference) }
             window.makeKeyAndOrderFront(nil)
+            model.isWindowVisible = true
             model.focusPattern()
             return
         }
@@ -51,9 +55,50 @@ enum SearchWindow {
         AuxiliaryWindow.closeOnEscape(window)
         _ = SearchKeyHandler(window: window, model: model)
         window.makeKeyAndOrderFront(nil)
+        pinFlexibleColumn(in: window)
 
         self.window = window
         self.model = model
+    }
+
+    /// Makes the Path column the one that absorbs a window resize.
+    ///
+    /// SwiftUI's `Table` gives no say over this, and its default hands the change to the last
+    /// column, so Modified grew with the window. The table is built a pass after the hosting view
+    /// goes on screen, hence the hop.
+    private static func pinFlexibleColumn(in window: NSWindow) {
+        DispatchQueue.main.async {
+            guard let table = firstTable(in: window.contentView) else { return }
+            table.columnAutoresizingStyle = .firstColumnOnlyAutoresizingStyle
+            for column in table.tableColumns.dropFirst() {
+                column.resizingMask = .userResizingMask
+            }
+            table.sizeToFit()
+        }
+    }
+
+    private static func firstTable(in view: NSView?) -> NSTableView? {
+        guard let view else { return nil }
+        if let table = view as? NSTableView { return table }
+        for child in view.subviews {
+            if let table = firstTable(in: child) { return table }
+        }
+        return nil
+    }
+}
+
+/// The one Find Files session, observable so the main window can show a search that is still
+/// running after its window was closed.
+@MainActor
+@Observable
+final class SearchActivity {
+    static let shared = SearchActivity()
+    var model: SearchModel?
+
+    /// A search still walking while its window is hidden.
+    var backgroundSearch: SearchModel? {
+        guard let model, model.isSearching, !model.isWindowVisible else { return nil }
+        return model
     }
 }
 
@@ -69,6 +114,7 @@ final class SearchResultsWindow: NSWindow, NSWindowDelegate {
                 preview.orderOut(nil)
             }
             sender.orderOut(nil)
+            SearchActivity.shared.model?.isWindowVisible = false
         }
         return false
     }
@@ -125,7 +171,7 @@ final class SearchModel {
     var selection: Set<SearchResult.ID> = [] {
         didSet { refreshPreviewIfShowing() }
     }
-    var sortOrder: [KeyPathComparator<SearchResult>] = [KeyPathComparator(\.path)] {
+    var sortOrder: [SearchResultComparator] = [SearchResultComparator(field: .path)] {
         didSet { resort() }
     }
     private(set) var isSearching = false
@@ -135,6 +181,12 @@ final class SearchModel {
     private(set) var currentDirectory: String = ""
     /// Nil until a search has been run, so the window can tell "nothing yet" from "no hits".
     private(set) var lastPattern: String?
+    /// Folder the shown results came from. `root` moves with the pane between searches; this
+    /// stays with the results.
+    private(set) var resultsRoot: URL?
+    /// False while the window is hidden, which is when the main window shows the search's
+    /// progress instead.
+    var isWindowVisible = true
 
     @ObservationIgnored private let state: AppState
     @ObservationIgnored weak var mainWindow: NSWindow?
@@ -168,8 +220,13 @@ final class SearchModel {
         return formatter
     }()
 
+    /// `12 found, 3 456 scanned`.
+    var counts: String {
+        "\(Self.count(results.count)) found, \(Self.count(scanned)) scanned"
+    }
+
     var status: String {
-        let found = "\(Self.count(results.count)) found, \(Self.count(scanned)) scanned"
+        let found = counts
         if isSearching { return "Searching… \(found)" }
         guard lastPattern != nil else { return "Wildcards: * ? [ ]. Separate patterns with ;" }
         return found
@@ -183,6 +240,7 @@ final class SearchModel {
         results = []
         selection = []
         lastPattern = pattern
+        resultsRoot = root
         scanned = 0
         currentDirectory = root.path
         isSearching = true
@@ -281,6 +339,19 @@ final class SearchModel {
         mainWindow?.makeKeyAndOrderFront(nil)
     }
 
+    /// Lists the results in a new tab of the active pane, named after the pattern, where they can
+    /// be copied, moved, deleted or packed like any folder's contents.
+    func openInPanel() {
+        guard let lastPattern, let resultsRoot, !results.isEmpty else { return }
+        let listing = SearchListing(
+            pattern: lastPattern.trimmingCharacters(in: .whitespaces),
+            root: resultsRoot,
+            urls: results.map(\.url)
+        )
+        state.activePanel.openTab(location: .search(listing))
+        mainWindow?.makeKeyAndOrderFront(nil)
+    }
+
     func revealInFinder() {
         let urls = selectedResults.map(\.url)
         guard !urls.isEmpty else { return }
@@ -333,6 +404,21 @@ struct SearchView: View {
     private enum Field { case pattern, table }
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            header
+                .padding(scale(12))
+            Divider()
+            table
+            Divider()
+            footer
+        }
+        .font(.system(size: scale(12)))
+        .defaultFocus($focus, .pattern)
+        .onAppear(perform: focusPattern)
+        .onChange(of: model.focusRequest) { focusPattern() }
+    }
+
+    private var header: some View {
         VStack(alignment: .leading, spacing: scale(8)) {
             HStack(spacing: scale(8)) {
                 TextField("Name pattern, e.g. *.swift; report*", text: $model.pattern)
@@ -353,52 +439,55 @@ struct SearchView: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .help(model.isSearching ? model.currentDirectory : model.root.path)
-
-            table
-
-            HStack(spacing: scale(8)) {
-                if model.isSearching { ProgressView().controlSize(.small) }
-                Text(model.status).foregroundStyle(.secondary)
-                Spacer()
-                Button("Preview", action: model.preview)
-                    .disabled(model.selection.isEmpty)
-                Button("Go to File", action: model.goToFile)
-                    .disabled(model.selection.isEmpty)
-            }
         }
-        .padding(scale(12))
-        .font(.system(size: scale(12)))
-        .defaultFocus($focus, .pattern)
-        .onAppear(perform: focusPattern)
-        .onChange(of: model.focusRequest) { focusPattern() }
+    }
+
+    /// Tinted so it reads as the window's status bar rather than as one more row of results.
+    private var footer: some View {
+        HStack(spacing: scale(8)) {
+            if model.isSearching { ProgressView().controlSize(.small) }
+            Text(model.status)
+                .monospacedDigit()
+            Spacer()
+            Button("Preview", action: model.preview)
+                .disabled(model.selection.isEmpty)
+            Button("Go to File", action: model.goToFile)
+                .disabled(model.selection.isEmpty)
+            Button("Open in Panel", action: model.openInPanel)
+                .disabled(model.results.isEmpty)
+                .help("List the results in a new tab of the active pane")
+        }
+        .padding(.horizontal, scale(12))
+        .padding(.vertical, scale(8))
+        .background(Color.accentColor.opacity(0.14))
     }
 
     private var table: some View {
         Table(model.results, selection: $model.selection, sortOrder: $model.sortOrder) {
-            TableColumn("Path", value: \.path) { result in
+            TableColumn("Path", sortUsing: SearchResultComparator(field: .path)) { result in
                 HStack(spacing: scale(4)) {
                     Image(nsImage: NSWorkspace.shared.icon(forFile: result.path))
                         .resizable()
                         .frame(width: scale(16), height: scale(16))
                     Text(result.path)
                         .lineLimit(1)
-                        .truncationMode(.head)
+                        .truncationMode(.tail)
                         .help(result.path)
                 }
             }
             // The only flexible column, so it takes whatever width the window has to spare and
             // the fixed ones stay packed against the right edge.
             .width(min: scale(200), ideal: scale(800))
-            TableColumn("Ext", value: \.ext) { result in
+            TableColumn("Ext", sortUsing: SearchResultComparator(field: .ext)) { result in
                 Text(result.ext)
             }
             .width(scale(50))
-            TableColumn("Size", value: \.size) { result in
+            TableColumn("Size", sortUsing: SearchResultComparator(field: .size)) { result in
                 Text(result.isDirectory ? "<DIR>" : Formatters.size(result.size))
                     .frame(maxWidth: .infinity, alignment: .trailing)
             }
             .width(scale(80))
-            TableColumn("Modified", value: \.modified) { result in
+            TableColumn("Modified", sortUsing: SearchResultComparator(field: .modified)) { result in
                 Text(Formatters.timestamp.string(from: result.modified))
             }
             .width(scale(130))

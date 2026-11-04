@@ -351,7 +351,14 @@ Results fill a window of their own as they are found. Closing it only hides it: 
 the last pattern (selected, so typing replaces it) and its results, and the next search runs
 from the active pane's current folder. While it runs, the folder being
 walked and a found/scanned counter show under the pattern. Click a column header to sort by
-full path, extension, size or date. In the list:
+full path, extension, size or date; by size, folders always go last. A search left running
+after the window is closed shows in the main window's bottom bar, with Show and Stop.
+
+**Open in Panel** lists the results in a new tab of the active pane, named after the pattern.
+Rows are named by their path under the searched folder; copy, move, delete, pack, view and Quick
+Look work on them as on any folder's contents, `..` leads to the searched folder, and the list
+drops anything since deleted. Rename is off there. A restored session reopens such a tab on the
+searched folder. In the list:
 
 | Action | Key |
 |---|---|

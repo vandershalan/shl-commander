@@ -130,3 +130,43 @@ enum FileSearcher {
         return scanned
     }
 }
+
+/// Orders the result list by one column.
+///
+/// A comparator of its own rather than a key path, for the one rule a key path cannot express:
+/// sorted by size, folders go to the end whichever way the sort runs, since they carry no size
+/// to compare. Ties fall back to the path so the order is stable between sorts.
+struct SearchResultComparator: SortComparator, Hashable, Sendable {
+    enum Field: Hashable, Sendable { case path, ext, size, modified }
+
+    var field: Field
+    var order: Foundation.SortOrder = .forward
+
+    func compare(_ a: SearchResult, _ b: SearchResult) -> ComparisonResult {
+        if field == .size, a.isDirectory != b.isDirectory {
+            return a.isDirectory ? .orderedDescending : .orderedAscending
+        }
+        var result: ComparisonResult
+        switch field {
+        case .path: result = Self.paths(a, b)
+        case .ext: result = a.ext.compare(b.ext)
+        case .size: result = Self.values(a.size, b.size)
+        case .modified: result = Self.values(a.modified, b.modified)
+        }
+        if result == .orderedSame, field != .path { result = Self.paths(a, b) }
+        guard order == .reverse else { return result }
+        switch result {
+        case .orderedAscending: return .orderedDescending
+        case .orderedDescending: return .orderedAscending
+        case .orderedSame: return .orderedSame
+        }
+    }
+
+    private static func paths(_ a: SearchResult, _ b: SearchResult) -> ComparisonResult {
+        a.path.localizedStandardCompare(b.path)
+    }
+
+    private static func values<T: Comparable>(_ a: T, _ b: T) -> ComparisonResult {
+        a < b ? .orderedAscending : (a > b ? .orderedDescending : .orderedSame)
+    }
+}
