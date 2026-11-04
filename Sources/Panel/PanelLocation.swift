@@ -116,7 +116,8 @@ enum PanelLocation: Hashable, Sendable {
                 ? archive.lastPathComponent
                 : (path.components(separatedBy: "/").last ?? archive.lastPathComponent)
         case .search(let listing):
-            return listing.pattern
+            // Marked, so a tab of results is never mistaken for a folder of that name.
+            return "S:\(listing.pattern)"
         }
     }
 

@@ -55,7 +55,7 @@ struct SearchResultsTabTests {
         await panel.settle()
 
         #expect(panel.tabs.count == 2)
-        #expect(panel.tabs[1].title == "*.txt")
+        #expect(panel.tabs[1].title == "S:*.txt")
         #expect(panel.isSearchResults)
         // The vanished hit is dropped; `..` leads back to the searched folder.
         #expect(panel.entries.map(\.name) == ["..", "sub/deep/a.txt"])

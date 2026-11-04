@@ -54,8 +54,10 @@ enum SearchWindow {
         // Never torn down: closing only hides the window, so it never posts willClose.
         AuxiliaryWindow.closeOnEscape(window)
         _ = SearchKeyHandler(window: window, model: model)
-        window.makeKeyAndOrderFront(nil)
+        // Tuned before the window goes on screen, so the columns are not seen settling.
+        window.contentView?.layoutSubtreeIfNeeded()
         pinFlexibleColumn(in: window)
+        window.makeKeyAndOrderFront(nil)
 
         self.window = window
         self.model = model
@@ -64,16 +66,16 @@ enum SearchWindow {
     /// Makes the Path column the one that absorbs a window resize.
     ///
     /// SwiftUI's `Table` gives no say over this, and its default hands the change to the last
-    /// column, so Modified grew with the window. The table is built a pass after the hosting view
-    /// goes on screen, hence the hop.
-    private static func pinFlexibleColumn(in window: NSWindow) {
-        DispatchQueue.main.async {
-            guard let table = firstTable(in: window.contentView) else { return }
-            table.columnAutoresizingStyle = .firstColumnOnlyAutoresizingStyle
-            for column in table.tableColumns.dropFirst() {
-                column.resizingMask = .userResizingMask
-            }
-            table.sizeToFit()
+    /// column, so Modified grew with the window.
+    private static func pinFlexibleColumn(in window: NSWindow, retry: Bool = true) {
+        guard let table = firstTable(in: window.contentView) else {
+            // Not built yet: one more pass, then give up rather than poll.
+            if retry { DispatchQueue.main.async { pinFlexibleColumn(in: window, retry: false) } }
+            return
+        }
+        table.columnAutoresizingStyle = .firstColumnOnlyAutoresizingStyle
+        for column in table.tableColumns.dropFirst() {
+            column.resizingMask = .userResizingMask
         }
     }
 
@@ -202,7 +204,10 @@ final class SearchModel {
         self.state = state
     }
 
-    var title: String { "Find Files in \(root.lastPathComponent)" }
+    /// Names the folder searched, so the window needs no separate line for it.
+    var title: String {
+        "Find Files in \((root.path as NSString).abbreviatingWithTildeInPath)"
+    }
 
     func focusPattern() { focusRequest += 1 }
 
@@ -434,11 +439,6 @@ struct SearchView: View {
                         .disabled(FileSearcher.globs(from: model.pattern).isEmpty)
                 }
             }
-            Text(model.isSearching ? model.currentDirectory : "In \(model.root.path) and its subfolders")
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .help(model.isSearching ? model.currentDirectory : model.root.path)
         }
     }
 
@@ -448,7 +448,15 @@ struct SearchView: View {
             if model.isSearching { ProgressView().controlSize(.small) }
             Text(model.status)
                 .monospacedDigit()
-            Spacer()
+                .layoutPriority(1)
+            if model.isSearching {
+                Text(model.currentDirectory)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(model.currentDirectory)
+            }
+            Spacer(minLength: scale(8))
             Button("Preview", action: model.preview)
                 .disabled(model.selection.isEmpty)
             Button("Go to File", action: model.goToFile)
@@ -490,7 +498,7 @@ struct SearchView: View {
             TableColumn("Modified", sortUsing: SearchResultComparator(field: .modified)) { result in
                 Text(Formatters.timestamp.string(from: result.modified))
             }
-            .width(scale(130))
+            .width(scale(108))
         }
         .focused($focus, equals: .table)
         .contextMenu(forSelectionType: SearchResult.ID.self) { ids in

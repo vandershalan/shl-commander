@@ -354,7 +354,7 @@ walked and a found/scanned counter show under the pattern. Click a column header
 full path, extension, size or date; by size, folders always go last. A search left running
 after the window is closed shows in the main window's bottom bar, with Show and Stop.
 
-**Open in Panel** lists the results in a new tab of the active pane, named after the pattern.
+**Open in Panel** lists the results in a new tab of the active pane, named `S:<pattern>`.
 Rows are named by their path under the searched folder; copy, move, delete, pack, view and Quick
 Look work on them as on any folder's contents, `..` leads to the searched folder, and the list
 drops anything since deleted. Rename is off there. A restored session reopens such a tab on the
