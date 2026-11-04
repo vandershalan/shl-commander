@@ -8,7 +8,7 @@ struct FileSearcherTests {
     private func names(in tree: TempTree, _ pattern: String, hidden: Bool = false) -> Set<String> {
         var found: [SearchResult] = []
         FileSearcher.search(in: tree.root, pattern: pattern, includeHidden: hidden) {
-            found += $0
+            found += $0.hits
         }
         let base = tree.root.resolvingSymlinksInPath().path + "/"
         return Set(found.map { $0.url.resolvingSymlinksInPath().path.replacingOccurrences(of: base, with: "") })
@@ -42,13 +42,13 @@ struct FileSearcherTests {
         try tree.file("photos/x.jpg", bytes: 10)
 
         var found: [SearchResult] = []
-        FileSearcher.search(in: tree.root, pattern: "photo", includeHidden: false) { found += $0 }
+        FileSearcher.search(in: tree.root, pattern: "photo", includeHidden: false) { found += $0.hits }
         #expect(found.count == 1)
         #expect(found.first?.isDirectory == true)
         #expect(found.first?.size == 0)
 
         found = []
-        FileSearcher.search(in: tree.root, pattern: "*.jpg", includeHidden: false) { found += $0 }
+        FileSearcher.search(in: tree.root, pattern: "*.jpg", includeHidden: false) { found += $0.hits }
         #expect(found.first?.size == 10)
         #expect(found.first?.ext == "jpg")
     }
@@ -73,8 +73,24 @@ struct FileSearcherTests {
 
         var found = 0
         FileSearcher.search(in: tree.root, pattern: "*", includeHidden: false, isCancelled: { true }) {
-            found += $0.count
+            found += $0.hits.count
         }
         #expect(found == 0)
+    }
+
+    @Test("the last report carries the total scanned, even with no hits")
+    func progress() throws {
+        let tree = try TempTree("search")
+        defer { tree.remove() }
+        try tree.file("a/b.txt")
+        try tree.file("c.txt")
+
+        var last: SearchProgress?
+        let scanned = FileSearcher.search(in: tree.root, pattern: "nothing", includeHidden: false) {
+            last = $0
+        }
+        #expect(scanned == 3)
+        #expect(last?.scanned == 3)
+        #expect(last?.hits.isEmpty == true)
     }
 }

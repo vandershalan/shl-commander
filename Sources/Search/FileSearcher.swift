@@ -16,6 +16,16 @@ struct SearchResult: Identifiable, Hashable, Sendable {
     var folder: URL { url.deletingLastPathComponent() }
 }
 
+/// What a search has done since it last reported.
+struct SearchProgress: Sendable {
+    /// New hits since the previous report, in walk order.
+    let hits: [SearchResult]
+    /// Folder the walk was in when it reported.
+    let directory: URL?
+    /// Items looked at so far, in total.
+    let scanned: Int
+}
+
 /// Recursive name search under a folder, matching shell wildcards against each item's name.
 ///
 /// `nonisolated` and free of shared state so it can run on a background task; results are handed
@@ -45,8 +55,10 @@ enum FileSearcher {
     ///
     /// - Parameters:
     ///   - includeHidden: also walks into and reports dot-files and hidden folders.
-    ///   - batch: called with each group of new hits, in walk order.
+    ///   - interval: longest gap between reports, so the window shows where the walk is and
+    ///     what it has found even when hits are rare. Reports also go out every `batchSize` hits.
     ///   - isCancelled: polled between items so a Stop takes effect at once.
+    ///   - report: called with progress and new hits; always called once more at the end.
     /// - Returns: how many items were looked at.
     @discardableResult
     static func search(
@@ -54,8 +66,9 @@ enum FileSearcher {
         pattern: String,
         includeHidden: Bool,
         batchSize: Int = 200,
+        interval: Duration = .milliseconds(100),
         isCancelled: () -> Bool = { false },
-        batch: ([SearchResult]) -> Void
+        report: (SearchProgress) -> Void
     ) -> Int {
         let globs = globs(from: pattern)
         guard !globs.isEmpty else { return 0 }
@@ -79,9 +92,24 @@ enum FileSearcher {
 
         var pending: [SearchResult] = []
         var scanned = 0
+        var current: URL?
+        let clock = ContinuousClock()
+        var deadline = clock.now + interval
+
+        func flush() {
+            report(SearchProgress(
+                hits: pending, directory: current?.deletingLastPathComponent(), scanned: scanned))
+            pending.removeAll(keepingCapacity: true)
+            deadline = clock.now + interval
+        }
+
         while let url = enumerator.nextObject() as? URL {
             if isCancelled() { break }
             scanned += 1
+            current = url
+            // The clock is read every 64 items only: cheap as it is, it would still be the
+            // most expensive thing done for a name that does not match.
+            if scanned & 63 == 0, clock.now >= deadline { flush() }
             guard matches(url.lastPathComponent, globs: globs) else { continue }
 
             let values = try? url.resourceValues(forKeys: Set(keys))
@@ -96,12 +124,9 @@ enum FileSearcher {
                     modified: values?.contentModificationDate ?? .distantPast
                 )
             )
-            if pending.count >= batchSize {
-                batch(pending)
-                pending.removeAll(keepingCapacity: true)
-            }
+            if pending.count >= batchSize { flush() }
         }
-        if !pending.isEmpty { batch(pending) }
+        flush()
         return scanned
     }
 }

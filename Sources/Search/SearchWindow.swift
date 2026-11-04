@@ -114,6 +114,10 @@ final class SearchModel {
         didSet { resort() }
     }
     private(set) var isSearching = false
+    /// Items looked at by the current or last search.
+    private(set) var scanned = 0
+    /// Folder the walk is in, shown under the table while searching.
+    private(set) var currentDirectory: String = ""
     /// Nil until a search has been run, so the window can tell "nothing yet" from "no hits".
     private(set) var lastPattern: String?
 
@@ -133,18 +137,10 @@ final class SearchModel {
 
     var status: String {
         let count = results.count
-        let found = "\(count) item\(count == 1 ? "" : "s") found"
+        let found = "\(count) found, \(scanned) scanned"
         if isSearching { return "Searching… \(found)" }
         guard lastPattern != nil else { return "Wildcards: * ? [ ]. Separate patterns with ;" }
         return found
-    }
-
-    /// Path shown in the table: relative to the folder searched, which is the part that differs.
-    func displayPath(_ result: SearchResult) -> String {
-        let base = root.standardizedFileURL.path
-        let path = result.path
-        let prefix = base.hasSuffix("/") ? base : base + "/"
-        return path.hasPrefix(prefix) ? String(path.dropFirst(prefix.count)) : path
     }
 
     // MARK: Searching
@@ -155,12 +151,14 @@ final class SearchModel {
         results = []
         selection = []
         lastPattern = pattern
+        scanned = 0
+        currentDirectory = root.path
         isSearching = true
 
         let root = self.root
         let pattern = self.pattern
         let hidden = includeHidden
-        let stream = AsyncStream<[SearchResult]> { continuation in
+        let stream = AsyncStream<SearchProgress> { continuation in
             let worker = Task.detached(priority: .userInitiated) {
                 FileSearcher.search(
                     in: root,
@@ -174,9 +172,12 @@ final class SearchModel {
         }
 
         searchTask = Task { [weak self] in
-            for await batch in stream {
+            for await progress in stream {
                 guard let self, !Task.isCancelled else { return }
-                self.results.append(contentsOf: batch)
+                self.scanned = progress.scanned
+                if let directory = progress.directory { self.currentDirectory = directory.path }
+                guard !progress.hits.isEmpty else { continue }
+                self.results.append(contentsOf: progress.hits)
                 if self.results.count <= Self.liveSortLimit { self.resort() }
             }
             guard let self, !Task.isCancelled else { return }
@@ -315,10 +316,11 @@ struct SearchView: View {
                         .disabled(FileSearcher.globs(from: model.pattern).isEmpty)
                 }
             }
-            Text("In \(model.root.path) and its subfolders")
+            Text(model.isSearching ? model.currentDirectory : "In \(model.root.path) and its subfolders")
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .truncationMode(.middle)
+                .help(model.isSearching ? model.currentDirectory : model.root.path)
 
             table
 
@@ -334,27 +336,26 @@ struct SearchView: View {
         }
         .padding(scale(12))
         .font(.system(size: scale(12)))
-        .onAppear { focus = .pattern }
+        .defaultFocus($focus, .pattern)
+        // The hosting view is not in a window yet when this first runs, so focus is set once it
+        // is, or the table takes it.
+        .onAppear { DispatchQueue.main.async { focus = .pattern } }
     }
 
     private var table: some View {
         Table(model.results, selection: $model.selection, sortOrder: $model.sortOrder) {
-            TableColumn("Name", value: \.name) { result in
+            TableColumn("Path", value: \.path) { result in
                 HStack(spacing: scale(4)) {
                     Image(nsImage: NSWorkspace.shared.icon(forFile: result.path))
                         .resizable()
                         .frame(width: scale(16), height: scale(16))
-                    Text(result.name).lineLimit(1)
+                    Text(result.path)
+                        .lineLimit(1)
+                        .truncationMode(.head)
+                        .help(result.path)
                 }
             }
-            .width(min: scale(120), ideal: scale(200))
-            TableColumn("Path", value: \.path) { result in
-                Text(model.displayPath(result))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .help(result.path)
-            }
-            .width(min: scale(160), ideal: scale(320))
+            .width(min: scale(200), ideal: scale(520))
             TableColumn("Ext", value: \.ext) { result in
                 Text(result.ext)
             }
