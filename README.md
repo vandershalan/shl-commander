@@ -347,7 +347,9 @@ it by name. Patterns are shell wildcards, case-insensitive; several are separate
 included when the pane shows them, and the window has its own toggle. Package contents (`.app`
 and the like) are not searched.
 
-Results fill a window of their own as they are found, one window per search. While it runs, the folder being
+Results fill a window of their own as they are found. Closing it only hides it: reopening shows
+the last pattern (selected, so typing replaces it) and its results, and the next search runs
+from the active pane's current folder. While it runs, the folder being
 walked and a found/scanned counter show under the pattern. Click a column header to sort by
 full path, extension, size or date. In the list:
 

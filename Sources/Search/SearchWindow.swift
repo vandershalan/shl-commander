@@ -5,59 +5,74 @@ import SwiftUI
 /// Find Files: a recursive name search under the active pane's folder, with its results in a
 /// window of their own.
 ///
-/// One window per search, like Get Info, so two result lists can sit side by side.
+/// A single window that hides rather than closes, so reopening it brings back the last pattern
+/// and its results. A search left running keeps running while the window is hidden.
 @MainActor
 enum SearchWindow {
-    private static var windows: [NSWindow] = []
+    private static var window: SearchResultsWindow?
+    private static var model: SearchModel?
 
     static func show(state: AppState) {
         let panel = state.activePanel
+        let reference = AuxiliaryWindow.referenceWindow(excluding: window)
+
+        if let window, let model {
+            // The next search runs from wherever the pane is now; the results on screen keep
+            // their full paths, so they stay meaningful.
+            if !model.isSearching { model.root = panel.directory }
+            model.mainWindow = reference
+            window.title = model.title
+            if !window.isVisible { AuxiliaryWindow.centre(window, over: reference) }
+            window.makeKeyAndOrderFront(nil)
+            model.focusPattern()
+            return
+        }
+
         let model = SearchModel(
             root: panel.directory,
             includeHidden: panel.showHidden,
             state: state
         )
-        let reference = AuxiliaryWindow.referenceWindow()
         model.mainWindow = reference
 
         let scale = UIScale(factor: AppSettings.shared.uiScale)
         let window = SearchResultsWindow(
-            contentRect: NSRect(x: 0, y: 0, width: scale(860), height: scale(560)),
+            contentRect: NSRect(x: 0, y: 0, width: scale(1100), height: scale(620)),
             styleMask: [.titled, .closable, .resizable, .miniaturizable],
             backing: .buffered,
             defer: false
         )
-        window.title = "Find Files in \(panel.directory.lastPathComponent)"
+        window.title = model.title
         window.contentView = NSHostingView(rootView: SearchView(model: model).appZoom())
         window.isReleasedWhenClosed = false
+        window.delegate = window
         AuxiliaryWindow.centre(window, over: reference)
+        // Never torn down: closing only hides the window, so it never posts willClose.
         AuxiliaryWindow.closeOnEscape(window)
+        _ = SearchKeyHandler(window: window, model: model)
         window.makeKeyAndOrderFront(nil)
-        windows.append(window)
 
-        let keys = SearchKeyHandler(window: window, model: model)
-        NotificationCenter.default.addObserver(
-            forName: NSWindow.willCloseNotification,
-            object: window,
-            queue: .main
-        ) { [window] _ in
-            MainActor.assumeIsolated {
-                model.stop()
-                keys.remove()
-                if let preview = QLPreviewPanel.shared(), preview.isVisible,
-                    preview.dataSource === QuickLookController.shared, window.isKeyWindow
-                {
-                    preview.orderOut(nil)
-                }
-                windows.removeAll { $0 === window }
-            }
-        }
+        self.window = window
+        self.model = model
     }
 }
 
 /// Claims Quick Look while it is the key window, so the preview panel shows the search results
 /// rather than whatever the panes last offered it.
-final class SearchResultsWindow: NSWindow {
+final class SearchResultsWindow: NSWindow, NSWindowDelegate {
+    /// Hides instead of closing, which is what keeps the last search for the next open.
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        MainActor.assumeIsolated {
+            if let preview = QLPreviewPanel.shared(), preview.isVisible,
+                preview.dataSource === QuickLookController.shared
+            {
+                preview.orderOut(nil)
+            }
+            sender.orderOut(nil)
+        }
+        return false
+    }
+
     override func acceptsPreviewPanelControl(_ panel: QLPreviewPanel!) -> Bool { true }
 
     override func beginPreviewPanelControl(_ panel: QLPreviewPanel!) {
@@ -80,6 +95,8 @@ final class SearchResultsWindow: NSWindow {
 /// being edited.
 @MainActor
 private final class SearchKeyHandler {
+    /// The window lives as long as the app, so its handler does too.
+    private static var live: [SearchKeyHandler] = []
     private var monitor: Any?
 
     init(window: NSWindow, model: SearchModel) {
@@ -89,11 +106,7 @@ private final class SearchKeyHandler {
             else { return event }
             return model.handleKey(event) ? nil : event
         }
-    }
-
-    func remove() {
-        if let monitor { NSEvent.removeMonitor(monitor) }
-        monitor = nil
+        Self.live.append(self)
     }
 }
 
@@ -102,8 +115,10 @@ private final class SearchKeyHandler {
 @MainActor
 @Observable
 final class SearchModel {
-    let root: URL
+    var root: URL
     var pattern = ""
+    /// Bumped to ask the view to focus the pattern field and select its text.
+    private(set) var focusRequest = 0
     var includeHidden: Bool
     /// Rows in display order.
     private(set) var results: [SearchResult] = []
@@ -135,9 +150,26 @@ final class SearchModel {
         self.state = state
     }
 
+    var title: String { "Find Files in \(root.lastPathComponent)" }
+
+    func focusPattern() { focusRequest += 1 }
+
+    /// `12 345`: a plain space between thousands, whatever the system locale says.
+    static func count(_ value: Int) -> String {
+        countFormatter.string(from: NSNumber(value: value)) ?? "\(value)"
+    }
+
+    private static let countFormatter: NumberFormatter = {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
+        formatter.usesGroupingSeparator = true
+        formatter.groupingSeparator = " "
+        formatter.groupingSize = 3
+        return formatter
+    }()
+
     var status: String {
-        let count = results.count
-        let found = "\(count) found, \(scanned) scanned"
+        let found = "\(Self.count(results.count)) found, \(Self.count(scanned)) scanned"
         if isSearching { return "Searching… \(found)" }
         guard lastPattern != nil else { return "Wildcards: * ? [ ]. Separate patterns with ;" }
         return found
@@ -337,9 +369,8 @@ struct SearchView: View {
         .padding(scale(12))
         .font(.system(size: scale(12)))
         .defaultFocus($focus, .pattern)
-        // The hosting view is not in a window yet when this first runs, so focus is set once it
-        // is, or the table takes it.
-        .onAppear { DispatchQueue.main.async { focus = .pattern } }
+        .onAppear(perform: focusPattern)
+        .onChange(of: model.focusRequest) { focusPattern() }
     }
 
     private var table: some View {
@@ -355,20 +386,22 @@ struct SearchView: View {
                         .help(result.path)
                 }
             }
-            .width(min: scale(200), ideal: scale(520))
+            // The only flexible column, so it takes whatever width the window has to spare and
+            // the fixed ones stay packed against the right edge.
+            .width(min: scale(200), ideal: scale(800))
             TableColumn("Ext", value: \.ext) { result in
                 Text(result.ext)
             }
-            .width(min: scale(36), ideal: scale(50))
+            .width(scale(50))
             TableColumn("Size", value: \.size) { result in
                 Text(result.isDirectory ? "<DIR>" : Formatters.size(result.size))
                     .frame(maxWidth: .infinity, alignment: .trailing)
             }
-            .width(min: scale(60), ideal: scale(80))
+            .width(scale(80))
             TableColumn("Modified", value: \.modified) { result in
                 Text(Formatters.timestamp.string(from: result.modified))
             }
-            .width(min: scale(110), ideal: scale(130))
+            .width(scale(130))
         }
         .focused($focus, equals: .table)
         .contextMenu(forSelectionType: SearchResult.ID.self) { ids in
@@ -382,6 +415,21 @@ struct SearchView: View {
             Button("Copy Path") { model.act(on: ids, model.copyPaths) }
         } primaryAction: { ids in
             model.act(on: ids, model.goToFile)
+        }
+    }
+
+    /// Focuses the pattern and selects it, so typing replaces the last search outright.
+    ///
+    /// Deferred twice: the hosting view is not in a window yet on first appearance, and the field
+    /// editor only exists once focus has actually moved.
+    private func focusPattern() {
+        DispatchQueue.main.async {
+            focus = .pattern
+            DispatchQueue.main.async {
+                if let editor = NSApp.keyWindow?.firstResponder as? NSTextView {
+                    editor.selectAll(nil)
+                }
+            }
         }
     }
 

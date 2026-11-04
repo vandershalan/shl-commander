@@ -93,4 +93,12 @@ struct FileSearcherTests {
         #expect(last?.scanned == 3)
         #expect(last?.hits.isEmpty == true)
     }
+
+    @MainActor
+    @Test("counters group thousands with a space")
+    func counts() {
+        #expect(SearchModel.count(999) == "999")
+        #expect(SearchModel.count(12_345) == "12 345")
+        #expect(SearchModel.count(1_234_567) == "1 234 567")
+    }
 }
