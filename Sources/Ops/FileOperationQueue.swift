@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Observation
 
@@ -523,7 +524,7 @@ final class FileOperationQueue {
             await setCurrent(item: url.lastPathComponent, itemsDone: index)
             do {
                 if toTrash {
-                    try FileManager.default.trashItem(at: url, resultingItemURL: nil)
+                    try await Self.trash(url)
                 } else {
                     try FileManager.default.removeItem(at: url)
                 }
@@ -532,6 +533,21 @@ final class FileOperationQueue {
             }
         }
         await setCurrent(item: "", itemsDone: urls.count)
+    }
+
+    /// Moves one item to the Trash.
+    ///
+    /// Items under a File Provider domain (OneDrive, Dropbox, iCloud under CloudStorage) can
+    /// refuse a direct `trashItem` with a permission error when this app has no grant for
+    /// that provider. Finder does, so the item is handed to it via `NSWorkspace.recycle`.
+    private nonisolated static func trash(_ url: URL) async throws {
+        do {
+            try FileManager.default.trashItem(at: url, resultingItemURL: nil)
+        } catch let error as CocoaError
+            where error.code == .fileWriteNoPermission || error.code == .fileReadNoPermission
+        {
+            _ = try await NSWorkspace.shared.recycle([url])
+        }
     }
 
     // MARK: - Main-actor state
