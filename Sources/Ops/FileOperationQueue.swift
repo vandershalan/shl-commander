@@ -1,6 +1,9 @@
 import AppKit
 import Foundation
 import Observation
+import os
+
+private let trashLog = Logger(subsystem: "com.szalankiewicz.shl-commander", category: "trash")
 
 /// Asked mid-operation how to handle a name that is already taken.
 @MainActor
@@ -539,15 +542,61 @@ final class FileOperationQueue {
     ///
     /// Items under a File Provider domain (OneDrive, Dropbox, iCloud under CloudStorage) can
     /// refuse a direct `trashItem` with a permission error when this app has no grant for
-    /// that provider. Finder does, so the item is handed to it via `NSWorkspace.recycle`.
+    /// that provider. `NSWorkspace.recycle` runs in-process and is refused the same way, but
+    /// Finder has the grant, so the item is handed to Finder over Apple Events.
     private nonisolated static func trash(_ url: URL) async throws {
         do {
             try FileManager.default.trashItem(at: url, resultingItemURL: nil)
-        } catch let error as CocoaError
-            where error.code == .fileWriteNoPermission || error.code == .fileReadNoPermission
-        {
-            _ = try await NSWorkspace.shared.recycle([url])
+        } catch {
+            trashLog.error("trashItem failed: \(Self.describe(error), privacy: .public)")
+            guard Self.isPermissionDenied(error) else { throw error }
+            if let failure = await Self.trashViaFinder(url) {
+                trashLog.error("Finder delete failed: \(failure, privacy: .public)")
+                throw error
+            }
         }
+    }
+
+    /// Asks Finder to move `url` to the Trash. Returns nil on success, else Finder's error.
+    @MainActor
+    private static func trashViaFinder(_ url: URL) -> String? {
+        let path = url.path
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+        let source = "tell application \"Finder\" to delete (POSIX file \"\(path)\" as alias)"
+        var info: NSDictionary?
+        NSAppleScript(source: source)?.executeAndReturnError(&info)
+        guard let info else { return nil }
+        let number = info[NSAppleScript.errorNumber] ?? "?"
+        let message = info[NSAppleScript.errorMessage] ?? ""
+        return "\(number) \(message)"
+    }
+
+    /// True when the error, or any error under it, says access was refused.
+    private nonisolated static func isPermissionDenied(_ error: Error) -> Bool {
+        var current: NSError? = error as NSError
+        while let e = current {
+            switch (e.domain, e.code) {
+            case (NSCocoaErrorDomain, CocoaError.fileWriteNoPermission.rawValue),
+                (NSCocoaErrorDomain, CocoaError.fileReadNoPermission.rawValue),
+                (NSPOSIXErrorDomain, Int(EPERM)),
+                (NSPOSIXErrorDomain, Int(EACCES)):
+                return true
+            default:
+                current = e.userInfo[NSUnderlyingErrorKey] as? NSError
+            }
+        }
+        return false
+    }
+
+    private nonisolated static func describe(_ error: Error) -> String {
+        var parts: [String] = []
+        var current: NSError? = error as NSError
+        while let e = current {
+            parts.append("\(e.domain) \(e.code)")
+            current = e.userInfo[NSUnderlyingErrorKey] as? NSError
+        }
+        return parts.joined(separator: " <- ")
     }
 
     // MARK: - Main-actor state
