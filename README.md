@@ -37,7 +37,8 @@ cursor that never wanders, marks kept separate from the cursor, and a command fo
   and any app that takes files. Same volume moves, across volumes copies, `⌥` forces a copy and
   `⌘` a move.
 - A preview window (`Space` / `F3` on a file) that follows the cursor, with Preview / Text / Hex /
-  HTML / Markdown modes (`1`–`5`) and search (`⌘F`); binaries open as hex. An internal text/hex viewer, Open in Terminal, Reveal in Finder.
+  HTML / Markdown modes (`1`–`5`) and search (`⌘F`); arrows scroll the document, `⌥↑`/`⌥↓`
+  step to the previous/next file; audio and video play; binaries open as hex. An internal text/hex viewer, Open in Terminal, Reveal in Finder.
 - **A searchable shortcut list** (`F1` or `⌘/`), built from the live keymap, so it cannot fall
   out of step with what the keys actually do.
 - **Pack and unpack** (`⌥F5` / `⌥F9`): zip, tar, tar.gz, tar.bz2, tar.xz and tar.zst out of the

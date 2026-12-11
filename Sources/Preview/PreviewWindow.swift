@@ -1,6 +1,8 @@
+import AVKit
 import AppKit
 import Observation
 import QuickLookUI
+import UniformTypeIdentifiers
 import WebKit
 
 /// The Space preview: a floating panel that shows the file under the cursor and follows the
@@ -10,8 +12,9 @@ import WebKit
 /// zoom from a small placeholder, has no way to show a file as text or hex, and shows only an
 /// icon for anything macOS has no viewer for.
 ///
-/// The panel never takes the keyboard on its own (`becomesKeyOnlyIfNeeded`), so the arrows
-/// keep moving the pane's cursor and the preview keeps up.
+/// The panel takes the keyboard while it is open, so the arrows move around inside the
+/// document; ⌥↑ / ⌥↓ step the pane's cursor to the previous or next file and the preview
+/// follows.
 @MainActor
 final class PreviewWindow: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
     static let shared = PreviewWindow()
@@ -25,6 +28,7 @@ final class PreviewWindow: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
     private var textView: NSTextView?
     private var webView: WKWebView?
     private var quickLookView: QLPreviewView?
+    private var playerView: AVPlayerView?
 
     private weak var state: AppState?
     private weak var returnWindow: NSWindow?
@@ -50,6 +54,7 @@ final class PreviewWindow: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
             }
             panel.orderFront(nil)
         }
+        panel.makeKey()
         installKeyMonitor()
         shownEntry = nil
         follow()
@@ -71,6 +76,7 @@ final class PreviewWindow: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         loadTask?.cancel()
         loadTask = nil
         quickLookView?.previewItem = nil
+        stopPlayback()
         webView?.loadHTMLString("", baseURL: nil)
         textView?.string = ""
         shownEntry = nil
@@ -79,7 +85,7 @@ final class PreviewWindow: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         searchField.isHidden = true
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         keyMonitor = nil
-        // The panel may have taken the keyboard for a text selection; hand it back.
+        // The panel had the keyboard; hand it back to the pane.
         returnWindow?.makeKeyAndOrderFront(nil)
     }
 
@@ -146,7 +152,11 @@ final class PreviewWindow: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         guard let url = shownURL else { return }
 
         if mode == .quickLook {
-            showQuickLook(url)
+            if Self.isPlayable(url) {
+                showPlayer(url)
+            } else {
+                showQuickLook(url)
+            }
             return
         }
         loadTask?.cancel()
@@ -189,6 +199,27 @@ final class PreviewWindow: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         present(view, note: "")
     }
 
+    /// Sound and video get a real player, so they can be played, paused and scrubbed.
+    private func showPlayer(_ url: URL) {
+        let view = playerView ?? makePlayerView()
+        view.player?.pause()
+        let player = AVPlayer(url: url)
+        view.player = player
+        present(view, note: "")
+        // Starts at once, the way Quick Look in the Finder does.
+        player.play()
+    }
+
+    private func stopPlayback() {
+        playerView?.player?.pause()
+        playerView?.player = nil
+    }
+
+    private static func isPlayable(_ url: URL) -> Bool {
+        let type = (try? url.resourceValues(forKeys: [.contentTypeKey]))?.contentType
+        return type?.conforms(to: .audiovisualContent) ?? false
+    }
+
     /// Swaps the visible renderer. The others stay alive so the next switch is instant.
     private func present(_ view: NSView, note: String) {
         for subview in container.subviews where subview !== view { subview.isHidden = true }
@@ -204,13 +235,18 @@ final class PreviewWindow: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         }
         view.isHidden = false
         status.stringValue = note
+        if view !== playerView { stopPlayback() }
+        // The shown document takes the keyboard, unless a search is being typed.
+        if let panel, panel.firstResponder !== searchField.currentEditor() {
+            panel.makeFirstResponder(view === textScroll ? textView : view)
+        }
     }
 
     // MARK: - Keys
 
-    /// While the preview is open: 1–5 pick a mode, ⌘F searches the preview, and Space or
-    /// Escape inside it close it. Keys typed into a text field — the search field, the pane's
-    /// filter, a rename — are left alone.
+    /// While the preview is open: 1–5 pick a mode, ⌘F searches, ⌥↑ / ⌥↓ step to the previous
+    /// or next file, the arrows scroll the document, and Space, Escape or F3 close it. Keys
+    /// typed into a text field — the search field, the pane's filter, a rename — are left alone.
     private func installKeyMonitor() {
         guard keyMonitor == nil else { return }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
@@ -226,20 +262,60 @@ final class PreviewWindow: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
             }
             if Self.isTyping(in: event.window) { return event }
 
+            if modifiers == .option, event.keyCode == 126 || event.keyCode == 125 {
+                self.step(event.keyCode == 125 ? 1 : -1)
+                return nil
+            }
             if modifiers.isEmpty, let index = Self.digitKeys.firstIndex(of: event.keyCode),
                 let mode = PreviewMode(rawValue: index), self.shownURL != nil
             {
                 self.display(mode)
                 return nil
             }
-            if event.window === self.panel, modifiers.isEmpty,
-                event.keyCode == 49 || event.keyCode == 53  // Space, Escape
-            {
+            guard event.window === self.panel, modifiers.isEmpty else { return event }
+            switch event.keyCode {
+            case 49, 53, 99:  // Space, Escape, F3
                 self.close()
                 return nil
+            default:
+                return self.scrollText(event.keyCode) ? nil : event
             }
-            return event
         }
+    }
+
+    /// Moves the pane's cursor; the preview follows it.
+    private func step(_ delta: Int) {
+        guard let panel = state?.activePanel else { return }
+        panel.cursor += delta
+    }
+
+    /// Arrows, Page Up/Down, Home and End scroll the text view as a reader expects, rather
+    /// than moving an invisible insertion point. Web and Quick Look views scroll themselves.
+    private func scrollText(_ keyCode: UInt16) -> Bool {
+        guard let scroll = textScroll, !scroll.isHidden, let textView,
+            panel?.firstResponder === textView
+        else { return false }
+        let clip = scroll.contentView
+        let line = (textView.font?.boundingRectForFont.height ?? 16)
+        let page = max(line, clip.bounds.height - line)
+        var origin = clip.bounds.origin
+        switch keyCode {
+        case 126: origin.y -= line * 3  // Up
+        case 125: origin.y += line * 3  // Down
+        case 123: origin.x -= line * 3  // Left
+        case 124: origin.x += line * 3  // Right
+        case 116: origin.y -= page  // Page Up
+        case 121: origin.y += page  // Page Down
+        case 115: origin.y = 0  // Home
+        case 119: origin.y = .greatestFiniteMagnitude  // End
+        default: return false
+        }
+        let document = textView.frame.size
+        origin.y = min(max(0, origin.y), max(0, document.height - clip.bounds.height))
+        origin.x = min(max(0, origin.x), max(0, document.width - clip.bounds.width))
+        clip.scroll(to: origin)
+        scroll.reflectScrolledClipView(clip)
+        return true
     }
 
     /// True when the keyboard is in an editable text field, where digits and Space are text.
@@ -266,7 +342,10 @@ final class PreviewWindow: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
     private func endSearch() {
         searchField.isHidden = true
         status.stringValue = ""
-        returnWindow?.makeKeyAndOrderFront(nil)
+        // Back to the document, so the arrows scroll it again.
+        guard let panel else { return }
+        let shown = container.subviews.first { !$0.isHidden }
+        panel.makeFirstResponder(shown === textScroll ? textView : shown)
     }
 
     func controlTextDidChange(_ notification: Notification) {
@@ -464,6 +543,14 @@ final class PreviewWindow: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         `;
         (document.head || document.documentElement).appendChild(style);
         """
+
+    private func makePlayerView() -> AVPlayerView {
+        let view = AVPlayerView()
+        view.controlsStyle = .inline
+        view.showsFullScreenToggleButton = true
+        playerView = view
+        return view
+    }
 
     private func makeQuickLookView() -> QLPreviewView {
         let view = QLPreviewView(frame: .zero, style: .normal)!
