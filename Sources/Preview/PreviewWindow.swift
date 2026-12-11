@@ -13,13 +13,14 @@ import WebKit
 /// The panel never takes the keyboard on its own (`becomesKeyOnlyIfNeeded`), so the arrows
 /// keep moving the pane's cursor and the preview keeps up.
 @MainActor
-final class PreviewWindow: NSObject, NSWindowDelegate {
+final class PreviewWindow: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
     static let shared = PreviewWindow()
 
     private var panel: NSPanel?
     private let modeControl = NSSegmentedControl()
     private let container = NSView()
     private let status = NSTextField(labelWithString: "")
+    private let searchField = NSSearchField()
     private var textScroll: NSScrollView?
     private var textView: NSTextView?
     private var webView: WKWebView?
@@ -54,6 +55,11 @@ final class PreviewWindow: NSObject, NSWindowDelegate {
         follow()
     }
 
+    /// F3 and ⌘Y: open on the cursor row, or close if already open.
+    func toggle(for state: AppState) {
+        if isVisible { close() } else { show(for: state) }
+    }
+
     func close() {
         guard let panel, panel.isVisible else { return }
         panel.saveFrame(usingName: Self.frameName)
@@ -69,6 +75,8 @@ final class PreviewWindow: NSObject, NSWindowDelegate {
         textView?.string = ""
         shownEntry = nil
         shownURL = nil
+        searchField.stringValue = ""
+        searchField.isHidden = true
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         keyMonitor = nil
         // The panel may have taken the keyboard for a text selection; hand it back.
@@ -200,15 +208,25 @@ final class PreviewWindow: NSObject, NSWindowDelegate {
 
     // MARK: - Keys
 
-    /// Space and Escape close the preview from inside it; ⌥1–⌥5 pick a mode from anywhere in
-    /// the app while it is open.
+    /// While the preview is open: 1–5 pick a mode, ⌘F searches the preview, and Space or
+    /// Escape inside it close it. Keys typed into a text field — the search field, the pane's
+    /// filter, a rename — are left alone.
     private func installKeyMonitor() {
         guard keyMonitor == nil else { return }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, self.isVisible else { return event }
+            guard event.window === self.panel || event.window === self.returnWindow else {
+                return event
+            }
             let modifiers = event.modifierFlags.intersection(KeyChord.significant)
 
-            if modifiers == .option, let index = Self.digitKeys.firstIndex(of: event.keyCode),
+            if modifiers == .command, event.charactersIgnoringModifiers?.lowercased() == "f" {
+                self.beginSearch()
+                return nil
+            }
+            if Self.isTyping(in: event.window) { return event }
+
+            if modifiers.isEmpty, let index = Self.digitKeys.firstIndex(of: event.keyCode),
                 let mode = PreviewMode(rawValue: index), self.shownURL != nil
             {
                 self.display(mode)
@@ -224,8 +242,106 @@ final class PreviewWindow: NSObject, NSWindowDelegate {
         }
     }
 
-    /// Key codes of 1–5 on the main row, so ⌥ works whatever character the layout makes of it.
+    /// True when the keyboard is in an editable text field, where digits and Space are text.
+    private static func isTyping(in window: NSWindow?) -> Bool {
+        guard let text = window?.firstResponder as? NSText else { return false }
+        return text.isEditable
+    }
+
+    /// Key codes of 1–5 on the main row, so any keyboard layout works.
     private static let digitKeys: [UInt16] = [18, 19, 20, 21, 23]
+
+    // MARK: - Search
+
+    /// ⌘F: shows the search field and gives the panel the keyboard so it can be typed into.
+    private func beginSearch() {
+        guard let panel, mode != .quickLook, shownURL != nil else { return }
+        searchField.isHidden = false
+        panel.makeKey()
+        panel.makeFirstResponder(searchField)
+        searchField.currentEditor()?.selectAll(nil)
+    }
+
+    /// Escape in the field hides it and hands the keyboard back to the pane.
+    private func endSearch() {
+        searchField.isHidden = true
+        status.stringValue = ""
+        returnWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    func controlTextDidChange(_ notification: Notification) {
+        find(forward: true, fromSelectionStart: true)
+    }
+
+    func control(
+        _ control: NSControl, textView: NSTextView, doCommandBy selector: Selector
+    ) -> Bool {
+        switch selector {
+        case #selector(NSResponder.insertNewline(_:)):
+            let backwards = NSApp.currentEvent?.modifierFlags.contains(.shift) ?? false
+            find(forward: !backwards, fromSelectionStart: false)
+            return true
+        case #selector(NSResponder.cancelOperation(_:)):
+            endSearch()
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// Return finds the next match, ⇧Return the previous; typing re-searches from the current
+    /// match so it narrows in place rather than jumping ahead.
+    private func find(forward: Bool, fromSelectionStart: Bool) {
+        let query = searchField.stringValue
+        guard !query.isEmpty else {
+            status.stringValue = ""
+            return
+        }
+        switch mode {
+        case .text, .hex:
+            findInText(query, forward: forward, fromSelectionStart: fromSelectionStart)
+        case .html, .markdown:
+            let configuration = WKFindConfiguration()
+            configuration.backwards = !forward
+            configuration.caseSensitive = false
+            configuration.wraps = true
+            webView?.find(query, configuration: configuration) { [weak self] result in
+                self?.status.stringValue = result.matchFound ? "" : "Not found"
+            }
+        case .quickLook:
+            break
+        }
+    }
+
+    private func findInText(_ query: String, forward: Bool, fromSelectionStart: Bool) {
+        guard let textView else { return }
+        let text = textView.string as NSString
+        let selection = textView.selectedRange()
+        let start =
+            forward
+            ? (fromSelectionStart ? selection.location : NSMaxRange(selection))
+            : selection.location
+        var options: NSString.CompareOptions = [.caseInsensitive]
+        if !forward { options.insert(.backwards) }
+
+        let first =
+            forward
+            ? NSRange(location: start, length: text.length - start)
+            : NSRange(location: 0, length: start)
+        var found = text.range(of: query, options: options, range: first)
+        if found.location == NSNotFound {
+            // Wrap around once.
+            found = text.range(of: query, options: options)
+        }
+        guard found.location != NSNotFound else {
+            status.stringValue = "Not found"
+            return
+        }
+        status.stringValue = ""
+        textView.setSelectedRange(found)
+        textView.scrollRangeToVisible(found)
+        textView.showFindIndicator(for: found)
+    }
 
     // MARK: - Building
 
@@ -248,8 +364,8 @@ final class PreviewWindow: NSObject, NSWindowDelegate {
 
         modeControl.segmentCount = PreviewMode.allCases.count
         for mode in PreviewMode.allCases {
-            modeControl.setLabel(mode.title, forSegment: mode.rawValue)
-            modeControl.setToolTip("⌥\(mode.rawValue + 1)", forSegment: mode.rawValue)
+            // The key is part of the label, so it is never a guess which digit does what.
+            modeControl.setLabel("\(mode.rawValue + 1) \(mode.title)", forSegment: mode.rawValue)
         }
         modeControl.trackingMode = .selectOne
         modeControl.segmentStyle = .rounded
@@ -264,7 +380,14 @@ final class PreviewWindow: NSObject, NSWindowDelegate {
         status.translatesAutoresizingMaskIntoConstraints = false
         container.translatesAutoresizingMaskIntoConstraints = false
 
+        searchField.placeholderString = "Find"
+        searchField.sendsSearchStringImmediately = true
+        searchField.delegate = self
+        searchField.isHidden = true
+        searchField.translatesAutoresizingMaskIntoConstraints = false
+
         let content = NSView()
+        content.addSubview(searchField)
         content.addSubview(modeControl)
         content.addSubview(status)
         content.addSubview(container)
@@ -274,7 +397,10 @@ final class PreviewWindow: NSObject, NSWindowDelegate {
             status.centerYAnchor.constraint(equalTo: modeControl.centerYAnchor),
             status.leadingAnchor.constraint(
                 greaterThanOrEqualTo: modeControl.trailingAnchor, constant: 10),
-            status.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -10),
+            status.trailingAnchor.constraint(equalTo: searchField.leadingAnchor, constant: -10),
+            searchField.centerYAnchor.constraint(equalTo: modeControl.centerYAnchor),
+            searchField.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -10),
+            searchField.widthAnchor.constraint(equalToConstant: 220),
             container.topAnchor.constraint(equalTo: modeControl.bottomAnchor, constant: 8),
             container.leadingAnchor.constraint(equalTo: content.leadingAnchor),
             container.trailingAnchor.constraint(equalTo: content.trailingAnchor),
@@ -309,10 +435,35 @@ final class PreviewWindow: NSObject, NSWindowDelegate {
         let configuration = WKWebViewConfiguration()
         // A preview should not run a page's scripts.
         configuration.defaultWebpagePreferences.allowsContentJavaScript = false
+        // Every page is drawn in the window's own colours: the system background and text,
+        // whatever the page asked for, so a preview never flashes up white in dark mode.
+        configuration.userContentController.addUserScript(
+            WKUserScript(
+                source: Self.themeScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         let web = WKWebView(frame: .zero, configuration: configuration)
+        web.underPageBackgroundColor = .textBackgroundColor
+        web.setValue(false, forKey: "drawsBackground")
         webView = web
         return web
     }
+
+    /// Adds a stylesheet rather than running anything of the page's own; user scripts run even
+    /// with the page's JavaScript turned off.
+    private static let themeScript = """
+        const style = document.createElement('style');
+        style.textContent = `
+          :root { color-scheme: light dark; }
+          html { background: Canvas !important; }
+          *, *::before, *::after {
+            background-color: transparent !important;
+            color: CanvasText !important;
+            border-color: color-mix(in srgb, CanvasText 30%, transparent) !important;
+          }
+          a, a * { color: LinkText !important; }
+          pre, code { background-color: color-mix(in srgb, CanvasText 10%, transparent) !important; }
+        `;
+        (document.head || document.documentElement).appendChild(style);
+        """
 
     private func makeQuickLookView() -> QLPreviewView {
         let view = QLPreviewView(frame: .zero, style: .normal)!

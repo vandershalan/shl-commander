@@ -16,7 +16,7 @@ struct CommandDispatcher {
 
         // Viewing
         case .quickLook:
-            quickLook(panel)
+            PreviewWindow.shared.toggle(for: state)
         case .viewInternal:
             guard let entry = panel.actionTargets.first, !entry.isDirectory else { break }
             Task {
@@ -753,24 +753,6 @@ struct CommandDispatcher {
     }
 
     // MARK: - Viewing
-
-    /// Previews the marked set, or the cursor row when nothing is marked, so the panel's own
-    /// arrows step through exactly the selection.
-    private func quickLook(_ panel: PanelViewModel) {
-        let targets = panel.actionTargets.filter { !$0.isDirectory }
-        guard !targets.isEmpty else { return }
-        let cursorURL = panel.cursorEntry?.url
-        let start = targets.firstIndex { $0.url == cursorURL } ?? 0
-
-        Task { [weak panel] in
-            // Quick Look needs real files, so members are pulled out to scratch copies first.
-            guard let urls = await materialise(targets, reportingTo: panel) else { return }
-            // A file macOS has no type for would only show as an icon, so it goes in as text.
-            let previews = urls.map(TextPreviewFallback.previewURL(for:))
-            guard QuickLookController.shared.prepare(previews, startingAt: start) else { return }
-            QuickLookController.shared.toggle()
-        }
-    }
 
     /// Resolves entries to files on disk, extracting any that live inside an archive.
     ///

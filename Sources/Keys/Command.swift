@@ -109,7 +109,7 @@ enum Command: String, CaseIterable, Codable, Sendable {
     var title: String {
         switch self {
         case .showShortcuts: return "Keyboard Shortcuts…"
-        case .quickLook: return "Quick Look"
+        case .quickLook: return "Preview"
         case .viewInternal: return "View as Text"
         case .editFile: return "Edit"
         case .newFolder: return "New Folder…"

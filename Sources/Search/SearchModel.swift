@@ -202,7 +202,9 @@ final class SearchModel {
     }
 
     private func prepareQuickLook() -> Bool {
-        let files = selectedResults.filter { !$0.isDirectory }.map(\.url)
+        // A file macOS has no type for would only show as an icon, so it goes in as text.
+        let files = selectedResults.filter { !$0.isDirectory }
+            .map { TextPreviewFallback.previewURL(for: $0.url) }
         return QuickLookController.shared.prepare(files, startingAt: 0)
     }
 

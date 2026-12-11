@@ -36,8 +36,8 @@ cursor that never wanders, marks kept separate from the cursor, and a command fo
 - **Drag and drop**, in and out: between the panes, onto a folder row, to and from the Finder
   and any app that takes files. Same volume moves, across volumes copies, `⌥` forces a copy and
   `⌘` a move.
-- A preview window (`Space` on a file) that follows the cursor, with Preview / Text / Hex /
-  HTML / Markdown modes (`⌥1`–`⌥5`); binaries open as hex. Quick Look (`F3`), an internal text/hex viewer, Open in Terminal, Reveal in Finder.
+- A preview window (`Space` / `F3` on a file) that follows the cursor, with Preview / Text / Hex /
+  HTML / Markdown modes (`1`–`5`) and search (`⌘F`); binaries open as hex. An internal text/hex viewer, Open in Terminal, Reveal in Finder.
 - **A searchable shortcut list** (`F1` or `⌘/`), built from the live keymap, so it cannot fall
   out of step with what the keys actually do.
 - **Pack and unpack** (`⌥F5` / `⌥F9`): zip, tar, tar.gz, tar.bz2, tar.xz and tar.zst out of the
@@ -135,7 +135,7 @@ setting. Holding `fn` works too.
 | Command | Total Commander | macOS |
 | --- | --- | --- |
 | Keyboard shortcuts | `F1` | `⌘/` |
-| Quick Look | `F3` | `⌘Y` |
+| Preview | `F3` | `⌘Y` |
 | View as text / hex | `⌥F3` | `⌘⇧Y` |
 | Edit | `F4` | `⌘E` |
 | New folder / new file | `F7` / `⇧F4` | `⌘⇧N` / `⌘⇧F` |
