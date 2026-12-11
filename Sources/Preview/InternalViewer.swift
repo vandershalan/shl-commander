@@ -30,13 +30,13 @@ enum InternalViewer {
     }
 
     /// Text if it decodes as UTF-8, hex otherwise.
-    static func render(_ data: Data) -> String {
+    nonisolated static func render(_ data: Data) -> String {
         if let text = String(data: data, encoding: .utf8) { return text }
         return hexDump(data)
     }
 
     /// `00000000  48 65 6c 6c 6f 00 01 02  |Hello...|`
-    static func hexDump(_ data: Data, bytesPerLine: Int = 16) -> String {
+    nonisolated static func hexDump(_ data: Data, bytesPerLine: Int = 16) -> String {
         var lines: [String] = []
         lines.reserveCapacity(data.count / bytesPerLine + 1)
 

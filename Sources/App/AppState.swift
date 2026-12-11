@@ -143,6 +143,7 @@ final class AppState {
                 self?.saveSession()
                 // Copies pulled out of archives for previewing are disposable by design.
                 ArchiveStore.removeScratch()
+                TextPreviewFallback.removeScratch()
             }
         }
 

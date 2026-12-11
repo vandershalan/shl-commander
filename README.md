@@ -13,8 +13,8 @@ cursor that never wanders, marks kept separate from the cursor, and a command fo
 - **Dual panes** with per-pane tabs, a draggable divider, and independent sort per tab.
 - **Keyboard first.** Every command has a Total Commander binding and a ⌘ equivalent, all
   remappable. Typing any character starts a quick filter.
-- **Marks separate from the cursor**, the way Total Commander does it: `Space` and `Insert`
-  mark rows while the arrows move the cursor independently. `⇧` with a cursor key marks the
+- **Marks separate from the cursor**, the way Total Commander does it: `⇧Space` and `Insert`
+  mark rows (`Space` marks and measures a folder) while the arrows move the cursor independently. `⇧` with a cursor key marks the
   rows passed over, `⇧`-click marks a range and `⌘`-click toggles one row. Mark by shell glob
   with `Num +`.
 - **Fast copies.** On one APFS volume, `clonefile(2)` copies a file or a whole tree instantly
@@ -36,7 +36,8 @@ cursor that never wanders, marks kept separate from the cursor, and a command fo
 - **Drag and drop**, in and out: between the panes, onto a folder row, to and from the Finder
   and any app that takes files. Same volume moves, across volumes copies, `⌥` forces a copy and
   `⌘` a move.
-- Quick Look (`F3`), an internal text/hex viewer, Open in Terminal, Reveal in Finder.
+- Quick Look (`Space` on a file, `F3`) — files with an extension macOS does not know, or none,
+  are previewed as text — an internal text/hex viewer, Open in Terminal, Reveal in Finder.
 - **A searchable shortcut list** (`F1` or `⌘/`), built from the live keymap, so it cannot fall
   out of step with what the keys actually do.
 - **Pack and unpack** (`⌥F5` / `⌥F9`): zip, tar, tar.gz, tar.bz2, tar.xz and tar.zst out of the
@@ -168,7 +169,7 @@ setting. Holding `fn` works too.
 | Show hidden files | `⌃H` | `⌘⇧.` |
 | Zoom in / out | | `⌘+` / `⌘-` |
 | Actual size | | `⌘0` |
-| Mark | `Space` | |
+| Preview file / mark and measure folder | `Space` | |
 | Mark and advance | `Insert` | `⇧Space` |
 | Mark while moving | `⇧↑` `⇧↓` `⇧PgUp` `⇧PgDn` `⇧Home` `⇧End` | |
 | Mark range / toggle one with the mouse | `⇧`-click / `⌘`-click | |

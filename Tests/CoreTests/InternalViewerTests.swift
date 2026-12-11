@@ -98,3 +98,29 @@ struct QuickLookControllerTests {
         #expect(QuickLookController.shared.prepare([file], startingAt: 99))
     }
 }
+
+@Suite("TextPreviewFallback")
+struct TextPreviewFallbackTests {
+    @Test("a file with an unknown extension or none previews as a .txt copy")
+    func unknownBecomesText() throws {
+        let tree = try TempTree("text-fallback")
+        defer { tree.remove() }
+        let unknown = try tree.file("notes.zzqx", bytes: 5)
+        let bare = try tree.file("NOTES", bytes: 4)
+
+        for url in [unknown, bare] {
+            let preview = TextPreviewFallback.previewURL(for: url)
+            #expect(preview.pathExtension == "txt")
+            #expect(try String(contentsOf: preview, encoding: .utf8).hasPrefix(
+                try String(contentsOf: url, encoding: .utf8)))
+        }
+    }
+
+    @Test("a file macOS knows is handed to Quick Look as is")
+    func knownStays() throws {
+        let tree = try TempTree("text-known")
+        defer { tree.remove() }
+        let pdf = try tree.file("doc.pdf", bytes: 4)
+        #expect(TextPreviewFallback.previewURL(for: pdf) == pdf)
+    }
+}

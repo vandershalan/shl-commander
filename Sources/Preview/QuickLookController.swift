@@ -22,6 +22,10 @@ final class QuickLookController: NSObject, @preconcurrency QLPreviewPanelDataSou
         return true
     }
 
+    var isVisible: Bool {
+        QLPreviewPanel.sharedPreviewPanelExists() && QLPreviewPanel.shared()?.isVisible == true
+    }
+
     /// Opens the panel, or closes it if it is already showing — F3 toggles.
     func toggle() {
         guard let panel = QLPreviewPanel.shared() else { return }

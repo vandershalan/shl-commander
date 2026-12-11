@@ -129,8 +129,17 @@ struct CommandDispatcher {
 
         // Marking
         case .markToggle:
-            // Total Commander also measures a folder when you mark it with Space, which is
-            // the quickest way to size one directory.
+            // Space previews a file, the way it does in the Finder, and closes the preview
+            // again. On a folder it marks and measures, as in Total Commander — the quickest
+            // way to size one directory. Files are still marked with ⇧Space or Insert.
+            if QuickLookController.shared.isVisible {
+                QuickLookController.shared.toggle()
+                return
+            }
+            if let entry = panel.cursorEntry, !entry.isDirectory {
+                quickLook(panel)
+                return
+            }
             if let entry = panel.cursorEntry, entry.isDirectory, !entry.isParent {
                 panel.sizer.request([entry])
             }
@@ -749,7 +758,9 @@ struct CommandDispatcher {
         Task { [weak panel] in
             // Quick Look needs real files, so members are pulled out to scratch copies first.
             guard let urls = await materialise(targets, reportingTo: panel) else { return }
-            guard QuickLookController.shared.prepare(urls, startingAt: start) else { return }
+            // A file macOS has no type for would only show as an icon, so it goes in as text.
+            let previews = urls.map(TextPreviewFallback.previewURL(for:))
+            guard QuickLookController.shared.prepare(previews, startingAt: start) else { return }
             QuickLookController.shared.toggle()
         }
     }

@@ -148,7 +148,7 @@ enum Command: String, CaseIterable, Codable, Sendable {
         case .zoomIn: return "Zoom In"
         case .zoomOut: return "Zoom Out"
         case .resetZoom: return "Actual Size"
-        case .markToggle: return "Mark"
+        case .markToggle: return "Preview File or Mark Folder"
         case .markToggleAndAdvance: return "Mark and Advance"
         case .markByPattern: return "Mark by Pattern…"
         case .unmarkByPattern: return "Unmark by Pattern…"
