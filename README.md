@@ -36,8 +36,8 @@ cursor that never wanders, marks kept separate from the cursor, and a command fo
 - **Drag and drop**, in and out: between the panes, onto a folder row, to and from the Finder
   and any app that takes files. Same volume moves, across volumes copies, `⌥` forces a copy and
   `⌘` a move.
-- Quick Look (`Space` on a file, `F3`) — files with an extension macOS does not know, or none,
-  are previewed as text — an internal text/hex viewer, Open in Terminal, Reveal in Finder.
+- A preview window (`Space` on a file) that follows the cursor, with Preview / Text / Hex /
+  HTML / Markdown modes (`⌥1`–`⌥5`); binaries open as hex. Quick Look (`F3`), an internal text/hex viewer, Open in Terminal, Reveal in Finder.
 - **A searchable shortcut list** (`F1` or `⌘/`), built from the live keymap, so it cannot fall
   out of step with what the keys actually do.
 - **Pack and unpack** (`⌥F5` / `⌥F9`): zip, tar, tar.gz, tar.bz2, tar.xz and tar.zst out of the

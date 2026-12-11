@@ -110,8 +110,10 @@ struct CommandDispatcher {
             state.left.showHidden = showing
             state.right.showHidden = showing
         case .clearFilter:
-            // Escape peels back one layer at a time: the filter first, then the marks.
-            if panel.isFiltering {
+            // Escape peels back one layer at a time: the preview, the filter, then the marks.
+            if PreviewWindow.shared.isVisible {
+                PreviewWindow.shared.close()
+            } else if panel.isFiltering {
                 panel.stopFiltering()
             } else {
                 panel.clearMarks()
@@ -132,12 +134,16 @@ struct CommandDispatcher {
             // Space previews a file, the way it does in the Finder, and closes the preview
             // again. On a folder it marks and measures, as in Total Commander — the quickest
             // way to size one directory. Files are still marked with ⇧Space or Insert.
+            if PreviewWindow.shared.isVisible {
+                PreviewWindow.shared.close()
+                return
+            }
             if QuickLookController.shared.isVisible {
                 QuickLookController.shared.toggle()
                 return
             }
             if let entry = panel.cursorEntry, !entry.isDirectory {
-                quickLook(panel)
+                PreviewWindow.shared.show(for: state)
                 return
             }
             if let entry = panel.cursorEntry, entry.isDirectory, !entry.isParent {
@@ -215,7 +221,8 @@ struct CommandDispatcher {
         switch command {
         case .historyBack: return panel.canGoBack
         case .historyForward: return panel.canGoForward
-        case .clearFilter: return panel.isFiltering || !panel.marks.isEmpty
+        case .clearFilter:
+            return PreviewWindow.shared.isVisible || panel.isFiltering || !panel.marks.isEmpty
         case .markNone, .invertMarks: return !panel.entries.isEmpty
         case .createArchive: return !panel.actionTargets.isEmpty && !panel.isInsideArchive
         case .unpackArchive:
